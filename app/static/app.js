@@ -169,24 +169,48 @@
     }
     return { tickmode: 'array', tickvals: vals, ticktext: text };
   }
-  // Invisible companion traces (one per subplot, because unified hover only
-  // lists traces of the hovered subplot): first hover row = Berlin time.
-  // They reuse existing (x, y) pairs so they never change the autorange.
+  // The tooltip is built here, not by Plotly. Unified hover lists, for every
+  // trace, its point NEAREST to the cursor (within 20 px), so a series that
+  // ends at 14:00 showed its 14:00 value at 14:15, 14:30 and 14:45. One
+  // invisible companion trace per subplot (unified hover only lists traces of
+  // the hovered subplot) carries, for each MTU, the Berlin time and exactly
+  // the values of that MTU; the visible traces do not hover themselves. The
+  // companion reuses existing (x, y) pairs, so it never changes the autorange.
+  // Points a step line adds only for drawing (see stepped()); never in a tooltip or the x range.
+  const drawOnly = (t) => new Set(t.meta?.drawOnly || []);
+  const decimalsOf = (tpl) => Number(((tpl || '').match(/\.(\d+)f/) || [0, 0])[1]);
+  function hoverValue(t, i) {
+    const tpl = t.hovertemplate || '';
+    if (tpl.includes('%{customdata}')) return String(t.customdata?.[i] ?? '');
+    const dec = decimalsOf(tpl);
+    const unit = (tpl.match(/%\{y[^}]*\}(.*)$/) || [0, ''])[1];
+    return `${Number(t.y[i]).toLocaleString(LOCALE(), { minimumFractionDigits: dec, maximumFractionDigits: dec })}${unit}`;
+  }
   function withBerlinTime(traces) {
     const byAxis = {};
     traces.forEach((t) => {
-      const pts = (byAxis[t.yaxis || 'y'] ||= new Map());
-      (t.x || []).forEach((xv, i) => {
-        const yv = t.y?.[i];
-        if (yv !== null && yv !== undefined && !pts.has(xv)) pts.set(xv, yv);
-      });
+      const axis = (byAxis[t.yaxis || 'y'] ||= { pts: new Map(), rows: new Map() });
+      const shown = t.visible !== false && t.visible !== 'legendonly' && t.name;
+      const color = t.line?.color || (typeof t.marker?.color === 'string' ? t.marker.color : '') || cssVar('--text-2');
+      const skip = drawOnly(t);
+      for (let i = 0; i < (t.x || []).length; i++) {
+        const xv = t.x[i], yv = t.y?.[i];
+        if (skip.has(i) || yv === null || yv === undefined) continue;
+        if (!axis.pts.has(xv)) axis.pts.set(xv, yv);
+        if (!shown) continue;
+        const rows = axis.rows.get(xv) || [];
+        rows.push(`<span style="color:${color}">━</span> ${esc(t.name)}: ${esc(hoverValue(t, i))}`);
+        axis.rows.set(xv, rows);
+      }
     });
-    const helpers = Object.entries(byAxis).filter(([, pts]) => pts.size).map(([axis, pts]) => {
-      const x = [...pts.keys()].sort();
-      return { type: 'scatter', mode: 'markers', x, y: x.map((xv) => pts.get(xv)), yaxis: axis, name: '', showlegend: false,
-        customdata: x.map(berlinLabel), marker: { opacity: 0, size: 1 }, hovertemplate: '<b>%{customdata}</b><extra></extra>' };
+    const helpers = Object.entries(byAxis).filter(([, a]) => a.pts.size).map(([axis, a]) => {
+      const x = [...a.pts.keys()].sort();
+      return { type: 'scatter', mode: 'markers', x, y: x.map((xv) => a.pts.get(xv)), yaxis: axis, name: '', showlegend: false,
+        customdata: x.map((xv) => [`<b>${berlinLabel(xv)}</b>`, ...(a.rows.get(xv) || [])].join('<br>')),
+        marker: { opacity: 0, size: 1 }, hovertemplate: '%{customdata}<extra></extra>' };
     });
-    return [...helpers, ...traces];
+    // Plotly ignores hoverinfo when a hovertemplate is set, so drop the template (hoverValue has read it).
+    return [...helpers, ...traces.map(({ hovertemplate, ...t }) => Object.assign(t, { hoverinfo: 'skip' }))];
   }
   const toMap = (pts) => new Map((pts || []).map((p) => [p.t, p.v]));
   const diff = (a, b) => {
@@ -236,8 +260,30 @@
       separators: lang() === 'en' ? '.,' : ',.',
     }, extra);
   }
+  // Step lines: a point holds its value for one MTU. With shape 'hv' the last
+  // point of a series (or of a run before a missing MTU) would draw no step,
+  // and a missing MTU would be bridged by the previous value. So each run is
+  // closed with a point at the end of its last MTU and, before a missing MTU,
+  // broken with a null. The step is the series' own resolution (smallest
+  // spacing), so hourly series stay whole. Those added points are listed in
+  // meta.drawOnly: drawing only, never in a tooltip or the x range.
+  function stepped(pts) {
+    const real = (pts || []).filter((p) => p.v !== null && p.v !== undefined);
+    const t = real.map((p) => Date.parse(p.t));
+    let step = Infinity;
+    for (let i = 1; i < t.length; i++) if (t[i] - t[i - 1] > 0) step = Math.min(step, t[i] - t[i - 1]);
+    if (!Number.isFinite(step)) step = 900e3;
+    const x = [], y = [], added = [];
+    const add = (ms, v) => { added.push(x.length); x.push(utcX(ms)); y.push(v); };
+    real.forEach((p, i) => {
+      if (i && t[i] - t[i - 1] > step) { add(t[i - 1] + step, real[i - 1].v); add(t[i - 1] + step, null); }
+      x.push(utcX(p.t)); y.push(p.v);
+    });
+    if (real.length) add(t[t.length - 1] + step, real[real.length - 1].v);
+    return { x, y, meta: { drawOnly: added } };
+  }
   const line = (pts, name, color, dash = 'solid', yaxis = 'y', extra = {}) => Object.assign({
-    type: 'scatter', mode: 'lines', x: xs(pts), y: ys(pts), name, yaxis,
+    type: 'scatter', mode: 'lines', ...stepped(pts), name, yaxis,
     line: { color, width: 2, dash, shape: 'hv' }, hovertemplate: `%{y:,.0f} MW`,
   }, extra);
   // prelim: Set of timestamps whose bars are preliminary. Same traces with
@@ -293,12 +339,12 @@
   // Common x range of one panel's charts (bars are centred on the MTU start).
   function xRange(...lists) {
     let lo = Infinity, hi = -Infinity;
-    lists.flat().forEach((t) => (t.x || []).forEach((x, i) => {
-      if (t.y?.[i] === null || t.y?.[i] === undefined) return;
+    lists.flat().forEach((t) => { const skip = drawOnly(t); (t.x || []).forEach((x, i) => {
+      if (skip.has(i) || t.y?.[i] === null || t.y?.[i] === undefined) return;
       const v = Date.parse(`${x}Z`);
       if (v < lo) lo = v;
       if (v > hi) hi = v;
-    }));
+    }); });
     return Number.isFinite(lo) ? [utcX(lo - 450e3), utcX(hi + 450e3)] : null;
   }
   // Drag to zoom the time axis; the charts of one panel follow each other,

@@ -19,6 +19,12 @@ Demo Website: https://de-power-desk.onrender.com/
 
 Die Markierung „bullish/bearish“ ist eine einfache Desk-Heuristik: EE-Abweichung ab ±300 MW, Residuallast ab ±500 MW, Kraftwerks-Δ ab ±300 MW. Sie ist keine Handelsempfehlung.
 
+## v5.8.1: Tooltips zeigen nur Werte der Viertelstunde
+
+- **Fehler:** Der gemeinsame Tooltip der Liniendiagramme nahm für jede Linie den nächstgelegenen Punkt im Umkreis von 20 Pixeln. Endete das Ist um 14:00, stand sein 14:00-Wert auch bei 14:15, 14:30 und 14:45 im Tooltip, auf dem Handy noch länger. Dasselbe galt für Lücken mitten in einer Reihe. Die Daten selbst waren korrekt.
+- **Jetzt:** Der Tooltip wird je Viertelstunde aus genau deren Werten gebaut; fehlt ein Wert, fehlt die Zeile. Betrifft alle Liniendiagramme.
+- **Zeichnung:** Jede Treppenlinie zeichnet auch die Stufe ihrer letzten Viertelstunde und bricht bei fehlenden Viertelstunden ab, statt den letzten Wert weiterzuziehen.
+
 ## Neu in v5.8
 
 - **Deutsch / Englisch.** Umschalter „EN“/„DE“ im Kopf: am Desktop rechts neben dem Design-Knopf, auf dem Handy in der Titelzeile (die Bedienzeile behält Platz für das Datum). Ohne gespeicherte Wahl entscheidet die Browsersprache (Deutsch → de, sonst en). Die Wahl wird im Browser gespeichert und vor dem ersten Zeichnen gesetzt – kein Aufblitzen der anderen Sprache.
