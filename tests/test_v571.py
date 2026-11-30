@@ -54,7 +54,9 @@ class RebapExtensionTests(unittest.TestCase):
                 patch('app.main._query_balancing_doc_with_fallback', side_effect=fake_doc), \
                 patch('app.main.ntp.configured', return_value=True), \
                 patch('app.main.ntp.fetch_block', return_value=block):
-            return m.fetch_balancing('2026-09-28', force=True)
+            # ENTSO-E builder (fallback) called directly, see test_v52.SystemNowTests.
+            start, end, d = m.day_bounds('2026-09-28')
+            return m.build_balancing(d, start, end, m._balancing_entsoe(start, end), block)
 
     def test_mtus_after_the_last_a85_value_come_from_netztransparenz(self):
         aep = {T0: 999.0, T0 + Q: 999.0, T0 + 2 * Q: 317.04, T0 + 3 * Q: 250.0}

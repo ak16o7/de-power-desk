@@ -139,7 +139,9 @@ class BalancingV5Tests(unittest.TestCase):
         for p in patches:
             p.start()
         try:
-            return m.fetch_balancing('2026-09-10', True), t0
+            # ENTSO-E builder (fallback) called directly, see test_v52.SystemNowTests.
+            start, end, d = m.day_bounds('2026-09-10')
+            return m.build_balancing(d, start, end, m._balancing_entsoe(start, end), ntp_block), t0
         finally:
             for p in patches:
                 p.stop()
@@ -277,20 +279,40 @@ class NtpClientTests(unittest.TestCase):
         self.assertTrue(calls[0].endswith('/2026-09-10T00:00:00/2026-09-11T00:00:00'))
         self.assertEqual(len(calls), 3)  # path 404, query 200, then query directly
 
-    def test_fetch_block_uses_quality_assured_when_operational_empty(self):
+    def test_settled_values_replace_operational_ones_per_mtu(self):
+        # v5.8.8: 'Qualitaetsgesichert' is asked for only with quality_assured (older days)
+        # and replaces the operational value MTU by MTU; the settled reBAP comes with it.
         start = datetime(2026, 9, 10, 0, 0, tzinfo=m.UTC)
+        two = 'Datum;Zeitzone;von;bis;Deutschland\n10.09.2026;UTC;10:00;10:15;{a}\n10.09.2026;UTC;10:15;10:30;{b}\n'
+        act = 'Datum;Zeitzone;von;bis;Deutschland (Positiv);Deutschland (Negativ)\n10.09.2026;UTC;10:00;10:15;300;-50\n'
+        urls = []
         def fake(session, url, token):
-            if 'Betrieblich' in url:
+            urls.append(url)
+            if 'reBAP' in url:
+                return FakeResp(200, 'Datum;Zeitzone;von;bis;reBAP unterdeckt;reBAP ueberdeckt\n10.09.2026;UTC;10:00;10:15;120,5;120,5\n')
+            if 'AepSchaetzer' in url:
+                return FakeResp(200, 'Datum;Zeitzone;von;bis;AEP-Schätzer\n10.09.2026;UTC;10:00;10:15;99\n10.09.2026;UTC;10:15;10:30;101\n')
+            if 'NRVSaldo/Qualitaetsgesichert' in url:
+                return FakeResp(200, 'Datum;Zeitzone;von;bis;Deutschland\n10.09.2026;UTC;10:00;10:15;250,5\n')
+            if 'NRVSaldo/Betrieblich' in url:
+                return FakeResp(200, two.format(a='240', b='260'))
+            if 'Qualitaetsgesichert' in url:
                 return FakeResp(204)
-            if 'NRVSaldo' in url:
-                return FakeResp(200, self.CSV)
-            return FakeResp(200, 'Datum;Zeitzone;von;bis;Deutschland (Positiv);Deutschland (Negativ)\n10.09.2026;UTC;10:00;10:15;300;-50\n')
-        with patch.object(ntp, '_request', side_effect=fake):
-            block = ntp.fetch_block(start, start + timedelta(days=1))
-        self.assertEqual(block['status'], {'nrv': 'ok', 'afrr': 'ok', 'mfrr': 'ok'})
-        self.assertEqual(block['diag']['nrv']['flavour'], 'Qualitaetsgesichert')
-        self.assertAlmostEqual(list(block['nrv'].values())[0], 250.5)
-        self.assertEqual(list(block['afrr_down'].values())[0], 50.0)
+            return FakeResp(200, act)
+        with patch.object(ntp, '_request', side_effect=fake), patch.object(ntp, '_get_token', return_value='tok'):
+            today = ntp.fetch_block(start, start + timedelta(days=1))
+            self.assertFalse(any('Qualitaetsgesichert' in u or 'reBAP' in u for u in urls))
+            self.assertEqual(today['quality'], {'nrv': 'operational', 'afrr': 'operational', 'mfrr': 'operational'})
+            old = ntp.fetch_block(start, start + timedelta(days=1), quality_assured=True)
+        t10, t1015 = datetime(2026, 9, 10, 10, 0, tzinfo=m.UTC), datetime(2026, 9, 10, 10, 15, tzinfo=m.UTC)
+        self.assertEqual(old['nrv'], {t10: 250.5, t1015: 260.0})   # settled where published, else operational
+        self.assertEqual(old['quality']['nrv'], 'mixed')
+        self.assertEqual(old['quality']['afrr'], 'operational')    # no settled aFRR file yet
+        self.assertEqual(old['afrr_down'], {t10: 50.0})
+        self.assertEqual(old['rebap_short'], {t10: 120.5})
+        self.assertEqual(old['rebap_long'], {t10: 120.5})
+        self.assertEqual(old['rebap_status'], 'ok')
+        self.assertEqual(old['aep'], {t10: 99.0, t1015: 101.0})
 
     def test_unauthorized_is_error_not_crash(self):
         start = datetime(2026, 9, 10, 0, 0, tzinfo=m.UTC)

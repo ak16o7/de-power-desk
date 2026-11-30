@@ -33,7 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from app import ntp
 from app.quality import classify_notice, outage_breakdown, panel_quality
 
-VERSION = "5.8.7"
+VERSION = "5.8.8"
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 
@@ -1672,13 +1672,19 @@ def _fetch_activation_family(family, start, end):
     state = "ok" if net else "partial" if any(v["net"] for v in per_area.values()) else "error" if any(v["state"] == "error" for v in per_area.values()) else "no_data"
     return {"up": up, "down": down, "net": net, "state": state, "areas": per_area, "sources": status}
 
-# The balancing panel has two kinds of sources: four ENTSO-E documents (34
-# calls, often 20-100 s) and netztransparenz.de (5 small calls, ~1-2 s, about
-# 7 min after the MTU for NRV-Saldo/aFRR/mFRR, ~21 min for the AEP-Schaetzer).
-# The background refresher fetches them on separate lanes: ENTSO-E every few
-# minutes, netztransparenz every minute, and the panel is rebuilt from the
-# newest part of each (refresh_balancing). Visitors' requests for other days
-# still fetch both at once (fetch_balancing).
+# Balancing panel sources. The German TSOs publish the NRV-Saldo, activated
+# aFRR/mFRR and their reBAP estimate (AEP-Schätzer) on netztransparenz.de a few
+# minutes after each MTU (NRV ~7 min, AEP-Schätzer ~21 min, measured
+# 30.11.2026), the settled values in batches about two weeks later. ENTSO-E
+# republishes the same figures, later: A86 x 4 = -NRV-Saldo (30.11.2026: 96 of
+# 96 MTUs, mean |diff| 1 MW), A85 = AEP-Schätzer (max 0.005 EUR/MWh) and the
+# settled reBAP weeks after netztransparenz (10.11.2026 still the estimate on
+# 01.12., off by up to 224 EUR/MWh). So netztransparenz is the source; the
+# ENTSO-E documents (34 calls) are only the fallback without netztransparenz
+# credentials or when its NRV-Saldo is missing.
+QA_MIN_AGE_DAYS = 2  # settled files come ~2 weeks later; younger days have none to ask for
+
+
 def _balancing_entsoe(start: datetime, end: datetime) -> dict[str, Any]:
     # Independent documents: fetched together, the part takes as long as the
     # slowest one (A24 aFRR, ~5-20 s) instead of the sum.
@@ -1690,10 +1696,6 @@ def _balancing_entsoe(start: datetime, end: datetime) -> dict[str, Any]:
         return {"afrr": fa.result(), "mfrr": fm.result(), "a85": fp.result(), "a86": fv.result()}
 
 
-def _balancing_ntp(start: datetime, end: datetime) -> dict[str, Any] | None:
-    return ntp.fetch_block(start, end, NTP_IMBALANCE_NOWCAST) if ntp.configured() else None
-
-
 def _ntp_fingerprint(ntp_data: dict[str, Any] | None) -> str | None:
     """What the panel shows from netztransparenz (values and states, not timings)."""
     if ntp_data is None:
@@ -1702,74 +1704,134 @@ def _ntp_fingerprint(ntp_data: dict[str, Any] | None) -> str | None:
         if isinstance(v, dict):
             return sorted((k.isoformat() if isinstance(k, datetime) else str(k), canon(x)) for k, x in v.items())
         return v
-    keys = ("nrv", "afrr_up", "afrr_down", "mfrr_up", "mfrr_down", "rz", "aep", "status", "rz_status", "aep_status")
+    keys = ("nrv", "afrr_up", "afrr_down", "mfrr_up", "mfrr_down", "aep", "rebap_short", "rebap_long",
+            "status", "quality", "aep_status", "rebap_status")
     return repr([(k, canon(ntp_data.get(k))) for k in keys])
+
+
+def _balancing(d: Date, start: datetime, end: datetime) -> tuple[dict[str, Any], str | None]:
+    """The panel and the fingerprint of its netztransparenz data (None: ENTSO-E)."""
+    if ntp.configured():
+        today = datetime.now(BERLIN).date()
+        nd = ntp.fetch_block(start, end, quality_assured=(today - d).days >= QA_MIN_AGE_DAYS)
+        if nd["status"].get("nrv") == "ok":
+            return build_balancing_ntp(d, start, end, nd), _ntp_fingerprint(nd)
+        LOG.warning("balancing %s: netztransparenz without NRV-Saldo (%s); ENTSO-E fallback", d, nd["status"])
+        # The fallback still uses whatever netztransparenz delivered (e.g. aFRR/mFRR).
+        return build_balancing(d, start, end, _balancing_entsoe(start, end), nd), None
+    return build_balancing(d, start, end, _balancing_entsoe(start, end), None), None
 
 
 def fetch_balancing(day: str | None, force: bool = False) -> dict[str, Any]:
     start, end, d = day_bounds(day)
-    key = cache_key("balancing", d)
-
-    def work():
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            fe = pool.submit(_balancing_entsoe, start, end)
-            fn = pool.submit(_balancing_ntp, start, end)
-            parts, ntp_data = fe.result(), fn.result()
-        return build_balancing(d, start, end, parts, ntp_data)
-
-    return cached(key, ttl_for(d, max(CACHE_SECONDS, 600)), force, work)
+    return cached(cache_key("balancing", d), ttl_for(d, max(CACHE_SECONDS, 600)), force, lambda: _balancing(d, start, end)[0])
 
 
-BALANCING_LOCK = threading.Lock()
-BALANCING_PARTS: dict[str, dict[str, Any]] = {}  # today only: newest ENTSO-E part, newest netztransparenz part
+BALANCING_STATE: dict[str, Any] = {"fp": None, "day": None, "fallback_at": 0.0}
+BALANCING_FALLBACK_SECONDS = int(os.getenv("REFRESH_BALANCING_SECONDS", "180"))
 
 
-def refresh_balancing(full: bool) -> bool:
+def refresh_balancing() -> bool:
     """Today's balancing panel for the background refresher; True if rebuilt.
 
-    full: ENTSO-E and netztransparenz (slow lane). Otherwise netztransparenz
-    only (fast lane), combined with the last ENTSO-E part; skipped while there
-    is none yet, and when netztransparenz has nothing new. Each part is
-    replaced only by a newer fetch, and the panel is always built from the
-    newest of both under one lock, so neither lane can roll the other back.
+    With netztransparenz this runs every minute (4 small calls) and stores a
+    new panel only when netztransparenz has new values, so browsers do not
+    reload an unchanged panel. The ENTSO-E fallback (34 calls) runs at most
+    every REFRESH_BALANCING_SECONDS.
     """
     start, end, d = day_bounds(None)
-    key = cache_key("balancing", d)
+    key, ttl = cache_key("balancing", d), ttl_for(d, max(CACHE_SECONDS, 600))
+    if BALANCING_STATE["day"] != d.isoformat():
+        BALANCING_STATE.update(fp=None, day=d.isoformat(), fallback_at=0.0)
+    nd = None
+    if ntp.configured():
+        nd = ntp.fetch_block(start, end)
+        if nd["status"].get("nrv") == "ok":
+            fp = _ntp_fingerprint(nd)
+            if fp == BALANCING_STATE["fp"] and CACHE.get_stale(key, STALE_MAX_SECONDS) is not None:
+                return False
+            CACHE.set(key, build_balancing_ntp(d, start, end, nd), ttl)
+            BALANCING_STATE["fp"] = fp
+            return True
+        if time.monotonic() - BALANCING_STATE["fallback_at"] < BALANCING_FALLBACK_SECONDS:
+            return False
+        LOG.warning("balancing: netztransparenz without NRV-Saldo (%s); ENTSO-E fallback", nd["status"])
+    BALANCING_STATE.update(fp=None, fallback_at=time.monotonic())
+    CACHE.set(key, build_balancing(d, start, end, _balancing_entsoe(start, end), nd), ttl)
+    return True
 
-    def fetch_ntp() -> tuple[dict[str, Any] | None, float]:
-        return _balancing_ntp(start, end), time.monotonic()
 
-    if full:
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            fe = pool.submit(_balancing_entsoe, start, end)
-            fn = pool.submit(fetch_ntp)
-            entsoe = fe.result()
-            try:
-                ntp_data, ntp_at = fn.result()
-            except Exception as e:  # the ENTSO-E part is still worth a rebuild
-                log_upstream("balancing netztransparenz", e)
-                ntp_data, ntp_at = None, 0.0
+def build_balancing_ntp(d: Date, start: datetime, end: datetime, nd: dict[str, Any]) -> dict[str, Any]:
+    """Balancing panel from netztransparenz alone (no ENTSO-E)."""
+    clip = lambda s: {t: v for t, v in (s or {}).items() if t < end}
+    nrv = clip(nd["nrv"])
+    balance = {t: -v for t, v in nrv.items()}  # MW, + = system long (Überdeckung)
+    afrr = subtract_series(clip(nd["afrr_up"]), clip(nd["afrr_down"]))
+    mfrr = subtract_series(clip(nd["mfrr_up"]), clip(nd["mfrr_down"]))
+    aep, settled_short, settled_long = clip(nd.get("aep")), clip(nd.get("rebap_short")), clip(nd.get("rebap_long"))
+    dual = any(abs(settled_short[t] - settled_long[t]) > 1e-6 for t in set(settled_short) & set(settled_long))
+    if dual:
+        price_single, price_short, price_long = {}, {**aep, **settled_short}, {**aep, **settled_long}
     else:
-        if not ntp.configured():
-            return False
-        entsoe = None
-        ntp_data, ntp_at = fetch_ntp()
-    with BALANCING_LOCK:
-        for other in [k for k in BALANCING_PARTS if k != d.isoformat()]:
-            BALANCING_PARTS.pop(other)
-        parts = BALANCING_PARTS.setdefault(d.isoformat(), {})
-        if entsoe is not None:
-            parts["entsoe"] = entsoe
-        if ntp_data is not None and ntp_at >= parts.get("ntp_at", 0.0):
-            parts["ntp"], parts["ntp_at"] = ntp_data, ntp_at
-        if "entsoe" not in parts:
-            return False
-        fingerprint = _ntp_fingerprint(parts.get("ntp"))
-        if not full and fingerprint == parts.get("built_fp"):
-            return False
-        CACHE.set(key, build_balancing(d, start, end, parts["entsoe"], parts.get("ntp")), ttl_for(d, max(CACHE_SECONDS, 600)))
-        parts["built_fp"] = fingerprint
-        return True
+        price_single, price_short, price_long = {**aep, **settled_short}, {}, {}
+    price_all = price_single or price_short
+    price_mode = "dual" if dual else "single" if price_single else "none"
+    settled = set(settled_short) | set(settled_long)
+    price_status = None if not price_all else "final" if set(price_all) <= settled else "mixed" if settled & set(price_all) else "preliminary"
+    balance_status = {"final": "final", "mixed": "mixed", "operational": "preliminary"}.get(nd.get("quality", {}).get("nrv"))
+    nowp = latest_point(balance)
+    state = ("surplus" if nowp[1] > 0 else "deficit" if nowp[1] < 0 else "balanced") if nowp else None
+    one_hour = trailing_mean(balance, nowp[0]) if nowp else None
+    nrvp, pricep = latest_point(nrv), latest_point(price_all)
+
+    def latest_val(ss: dict[datetime, float]) -> float | None:
+        pp = latest_point(ss); return round(pp[1], 3) if pp else None
+
+    st = nd["status"]
+    ntp_state = "ok" if all(v == "ok" for v in st.values()) else "partial" if any(v == "ok" for v in st.values()) else "error"
+    values = [p for p in (nrvp, latest_point(afrr), latest_point(mfrr), pricep) if p]
+    freshest = max(values, key=lambda p: p[0]) if values else None
+    return {
+        "date": d.isoformat(), "updated": datetime.now(BERLIN).isoformat(), "mode": "ntp",
+        "series": {
+            "System balance MW": as_points(balance),
+            "Imbalance price": as_points(price_single), "Imbalance price long": as_points(price_long), "Imbalance price short": as_points(price_short),
+            "NRV-Saldo": as_points(nrv), "aFRR net DE": as_points(afrr), "mFRR net DE": as_points(mfrr),
+        },
+        "kpi": {
+            "imbalance_state": state, "imbalance_status": balance_status, "price_status": price_status,
+            "imbalance_1h_avg_mw": round(one_hour, 1) if one_hour is not None else None,
+            "imbalance_1h_as_of": nowp[0].isoformat() if nowp else None,
+            "system_now_mw": round(nowp[1], 1) if nowp else None, "system_now_state": state,
+            "system_now_as_of": nowp[0].isoformat() if nowp else None,
+            "system_now_source": "NRV-Saldo (netztransparenz.de)" if nowp else None,
+            "system_now_changes": change_windows(balance),
+            "as_of": nowp[0].isoformat() if nowp else None, "basis": "-NRV-Saldo (netztransparenz.de)",
+            "changes": change_windows(balance),
+            "afrr_de_mw": latest_val(afrr), "mfrr_de_mw": latest_val(mfrr),
+            "activation_source": "netztransparenz.de (German block, all 4 TSOs)" if afrr else None,
+            "afrr_partial_mw": None, "afrr_missing_areas": [], "mfrr_partial_mw": None, "mfrr_missing_areas": [],
+            "nrv_saldo_mw": round(nrvp[1], 1) if nrvp else None, "nrv_as_of": nrvp[0].isoformat() if nrvp else None,
+            "nrv_state": ("deficit" if nrvp[1] > 0 else "surplus" if nrvp[1] < 0 else "balanced") if nrvp else None,
+            "price_mode": price_mode,
+            "price_source": ("reBAP (settled, netztransparenz.de)" if pricep[0] in settled else "AEP-Schätzer (netztransparenz.de)") if pricep else None,
+            "imbalance_price_eur_mwh": latest_val(price_single),
+            "imbalance_price_long_eur_mwh": latest_val(price_long), "imbalance_price_short_eur_mwh": latest_val(price_short),
+            "price_as_of": pricep[0].isoformat() if pricep else None,
+            "day_avg_price_eur_mwh": round(statistics.mean(price_all.values()), 2) if price_all else None,
+            "day_max_price_eur_mwh": round(max(price_all.values()), 2) if price_all else None,
+            "day_min_price_eur_mwh": round(min(price_all.values()), 2) if price_all else None,
+        },
+        "freshness": {
+            "latest_through": freshest[0].isoformat() if freshest else None,
+            "activation_through": latest_timestamp(afrr), "volume_through": latest_timestamp(nrv),
+            "price_through": latest_timestamp(price_all), "nrv_through": latest_timestamp(nrv),
+        },
+        "sources": {"NTP": {"state": ntp_state, "label": "netztransparenz.de NRV-Saldo, aFRR/mFRR, reBAP", "scope": "German control block",
+                            "detail": st, "quality": nd.get("quality", {}), "aep_schaetzer": nd.get("aep_status"),
+                            "rebap_settled": nd.get("rebap_status"), "diag": nd.get("diag", {})}},
+        "note": "System balance = -NRV-Saldo (MW, + = long). Operational ('betrieblich') values are replaced per MTU by settled ('qualitaetsgesichert') ones, published about two weeks later. reBAP: the TSOs' estimate (AEP-Schaetzer) until the settled reBAP is out. Source: netztransparenz.de; ENTSO-E (A85/A86/A24) only as fallback.",
+    }
 
 
 def build_balancing(d: Date, start: datetime, end: datetime, parts: dict[str, Any],
@@ -1988,27 +2050,27 @@ class BackgroundRefresher:
     measured 30.11.2026, a full cycle took 4-6 min of ENTSO-E answers but under
     1 s of CPU. With one lane, the minute-fresh netztransparenz data queued
     behind 66 border calls; sharing a lane with renewables and load, it still
-    waited up to a minute for slow ENTSO-E answers. So netztransparenz (5
-    small calls, every minute) has a lane of its own, renewables and load (6
-    ENTSO-E calls, every 2 min) the second, the big ENTSO-E fan-outs
-    (balancing documents, borders, outages) the third. A failed job keeps the
-    previous value (served stale for up to STALE_MAX_SECONDS) and is retried
-    at its next slot.
+    waited up to a minute for slow ENTSO-E answers. So the balancing panel
+    (netztransparenz, 4 small calls, every minute) has a lane of its own,
+    renewables and load (6 ENTSO-E calls, every 2 min) the second, borders and
+    outages the third. A failed job keeps the previous value (served stale for
+    up to STALE_MAX_SECONDS) and is retried at its next slot.
     """
 
     # (job, interval s); order within a lane is the run order.
     SCHEDULE: tuple[tuple[str, int], ...] = (
-        ("balancing_ntp", int(os.getenv("REFRESH_BALANCING_NTP_SECONDS", "60"))),
+        # every minute from netztransparenz; without credentials from ENTSO-E (34 calls), every 3 min
+        ("balancing", int(os.getenv("REFRESH_BALANCING_NTP_SECONDS", "60")) if ntp.configured()
+         else int(os.getenv("REFRESH_BALANCING_SECONDS", "180"))),
         ("renewables", int(os.getenv("REFRESH_RENEWABLES_SECONDS", "120"))),
         ("load", int(os.getenv("REFRESH_LOAD_SECONDS", "120"))),  # after renewables: uses them
-        ("balancing", int(os.getenv("REFRESH_BALANCING_SECONDS", "180"))),
         ("borders", int(os.getenv("REFRESH_BORDERS_SECONDS", "300"))),
         ("outages", int(os.getenv("REFRESH_OUTAGES_SECONDS", "900"))),
     )
-    LANES: dict[str, tuple[str, ...]] = {"ntp": ("balancing_ntp",), "fast": ("renewables", "load"),
-                                         "slow": ("balancing", "borders", "outages")}
+    LANES: dict[str, tuple[str, ...]] = {"balancing": ("balancing",), "fast": ("renewables", "load"),
+                                         "slow": ("borders", "outages")}
     # Jobs that rebuild another job's panel.
-    PANEL_OF = {"balancing_ntp": "balancing"}
+    PANEL_OF: dict[str, str] = {}
     TICK_SECONDS = 5
 
     def __init__(self) -> None:
@@ -2024,8 +2086,7 @@ class BackgroundRefresher:
 
     def jobs(self) -> dict[str, Any]:
         return {
-            "balancing_ntp": lambda: refresh_balancing(full=False),
-            "balancing": lambda: refresh_balancing(full=True),
+            "balancing": refresh_balancing,
             "renewables": lambda: fetch_renewables(None, True),
             "load": lambda: fetch_load(None, True),
             "borders": lambda: fetch_borders(None, DEFAULT_NEIGHBORS, True),

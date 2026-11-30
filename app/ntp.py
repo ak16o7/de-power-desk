@@ -1,9 +1,10 @@
-"""Optional netztransparenz.de (German TSOs) balancing data.
+"""netztransparenz.de (German TSOs): the balancing panel's primary source.
 
-Why: ENTSO-E A24 activation data is incomplete for Germany (Amprion does not
-publish), so a Germany-wide aFRR/mFRR figure is impossible from ENTSO-E alone.
-The four German TSOs publish the block-wide NRV-Saldo and activated aFRR/mFRR
-on netztransparenz.de, including Amprion.
+The four German TSOs publish the block-wide NRV-Saldo, activated aFRR/mFRR,
+their reBAP estimate (AEP-Schätzer) and, after settlement, the reBAP here
+first. ENTSO-E republishes the same figures later (A86 = -NRV-Saldo, A85 =
+AEP-Schätzer, then the settled reBAP weeks after netztransparenz) and lacks
+Amprion in A24, so it is only the fallback.
 
 Access needs free API credentials (OAuth2 client credentials) from
 https://extranet.netztransparenz.de -> set NTP_CLIENT_ID / NTP_CLIENT_SECRET.
@@ -97,6 +98,8 @@ def _get(session: requests.Session, path: str, start: datetime, end: datetime, d
     last = None
     for variant in variants:
         r = _request(session, _url(path, start, end, variant), token)
+        if r.status_code >= 500:  # sporadic 500s (seen 01.12.2026); one retry
+            r = _request(session, _url(path, start, end, variant), token)
         if diag is not None:
             diag.setdefault("http", []).append(f"{variant}:{r.status_code}")
         if r.status_code in (400, 404, 405) and len(variants) > 1:
@@ -177,49 +180,79 @@ def _column(rows: list[dict[str, Any]], *names: str) -> dict[datetime, float]:
 RZ_COLUMNS = ("50Hertz", "Amprion", "TenneT TSO", "TransnetBW")
 
 
-def fetch_block(start: datetime, end: datetime, include_rz: bool = False) -> dict[str, Any]:
-    """NRV-Saldo and activated aFRR/mFRR for the German control block.
+def _rows(session: requests.Session, path: str, start: datetime, end: datetime, diag: dict) -> list[dict[str, Any]]:
+    try:
+        return [r for r in parse_csv(_get(session, path, start, end, diag)) if start <= r["ts"] < end]
+    except LookupError:
+        return []
+
+
+def fetch_block(start: datetime, end: datetime, include_rz: bool = False, quality_assured: bool = False) -> dict[str, Any]:
+    """NRV-Saldo, activated aFRR/mFRR and the reBAP for the German control block.
+
+    Two stages per series: 'Betrieblich' (operational, every 15 min, a few
+    minutes after the MTU) and 'Qualitaetsgesichert' (settled, published in
+    batches about two weeks later). With quality_assured the settled values
+    replace the operational ones per MTU, and the settled reBAP is loaded;
+    result['quality'][series] says 'final', 'operational' or 'mixed'. For
+    days younger than the settlement there is nothing to ask for, so callers
+    pass quality_assured only for older days.
 
     include_rz additionally loads the RZ-Saldo per control area (MW, > 0 =
-    short). It is optional and reported separately: its status never changes
-    the state of the three core series.
-
-    'Betrieblich' (operational, near real time) first; if it has no data for
-    the range, 'Qualitaetsgesichert' (quality-assured, later) is tried.
+    short), used only by the ENTSO-E fallback. It is optional and reported
+    separately: its status never changes the state of the core series.
     """
     session = requests.Session()
-    result: dict[str, Any] = {"status": {}, "diag": {}, "nrv": {}, "afrr_up": {}, "afrr_down": {}, "mfrr_up": {}, "mfrr_down": {},
-                              "rz": {}, "rz_status": "not_requested", "aep": {}, "aep_status": "no_data"}
+    result: dict[str, Any] = {"status": {}, "diag": {}, "quality": {}, "nrv": {}, "afrr_up": {}, "afrr_down": {}, "mfrr_up": {},
+                              "mfrr_down": {}, "rz": {}, "rz_status": "not_requested", "aep": {}, "aep_status": "no_data",
+                              "rebap_short": {}, "rebap_long": {}, "rebap_status": "not_requested"}
     jobs = {"nrv": "NrvSaldo/NRVSaldo", "afrr": "NrvSaldo/AktivierteSRL", "mfrr": "NrvSaldo/AktivierteMRL"}
     if include_rz:
         jobs["rz"] = "NrvSaldo/RZSaldo"
+
+    def extract(name: str, rows: list[dict[str, Any]]) -> dict[str, dict]:
+        if name == "nrv":
+            return {"nrv": _column(rows, "Deutschland", "NRV-Saldo")}
+        if name == "rz":
+            return {"rz": {col: _column(rows, col) for col in RZ_COLUMNS}}
+        return {f"{name}_up": {t: abs(v) for t, v in _column(rows, "Deutschland (Positiv)").items()},
+                f"{name}_down": {t: abs(v) for t, v in _column(rows, "Deutschland (Negativ)").items()}}
+
     for name, base in jobs.items():
         diag: dict[str, Any] = {}
         result["diag"][name] = diag
         try:
-            rows = []
-            for flavour in ("Betrieblich", "Qualitaetsgesichert"):
+            settled: dict[str, dict] = {}
+            if quality_assured and name != "rz":
                 try:
-                    rows = [r for r in parse_csv(_get(session, f"{base}/{flavour}", start, end, diag)) if start <= r["ts"] < end]
-                except LookupError:
-                    rows = []
-                if rows:
-                    diag["flavour"] = flavour
-                    break
-            if not rows:
-                raise LookupError("no rows")
-            if name == "nrv":
-                result["nrv"] = _column(rows, "Deutschland", "NRV-Saldo")
-                ok = bool(result["nrv"])
-            elif name == "rz":
-                result["rz"] = {col: _column(rows, col) for col in RZ_COLUMNS}
+                    settled = extract(name, _rows(session, f"{base}/Qualitaetsgesichert", start, end, diag))
+                except Exception as e:  # the operational values still stand
+                    diag["qa_error"] = str(e)[:200]
+                    LOG.warning("netztransparenz %s qualitaetsgesichert: %s: %s", name, type(e).__name__, diag["qa_error"])
+            try:
+                operational = extract(name, _rows(session, f"{base}/Betrieblich", start, end, diag))
+            except Exception:
+                if not any(settled.values()):
+                    raise
+                operational = extract(name, [])  # settled values alone cover the day
+            for key, series in operational.items():
+                if name == "rz":
+                    result[key] = series
+                    continue
+                qa = settled.get(key) or {}
+                result[key] = {**series, **qa}
+            if name == "rz":
                 ok = any(result["rz"].values())
             else:
-                result[f"{name}_up"] = {t: abs(v) for t, v in _column(rows, "Deutschland (Positiv)").items()}
-                result[f"{name}_down"] = {t: abs(v) for t, v in _column(rows, "Deutschland (Negativ)").items()}
-                ok = bool(result[f"{name}_up"] or result[f"{name}_down"])
-            result["status"][name] = "ok" if ok else "parse_error"
-            diag["points"] = len(rows)
+                keys = list(operational)
+                points = set().union(*(result[k].keys() for k in keys))
+                qa_points = set().union(*((settled.get(k) or {}).keys() for k in keys))
+                ok = bool(points)
+                result["quality"][name] = ("final" if points <= qa_points else "mixed" if qa_points & points else "operational") if ok else None
+                diag["points"], diag["settled_points"] = len(points), len(qa_points & points)
+            if not ok:
+                raise LookupError("no rows")
+            result["status"][name] = "ok"
         except LookupError:
             result["status"][name] = "no_data"
         except (ValueError, KeyError) as e:
@@ -233,19 +266,30 @@ def fetch_block(start: datetime, end: datetime, include_rz: bool = False) -> dic
     # The optional RZ-Saldo must not turn the core NTP source "partial".
     if "rz" in result["status"]:
         result["rz_status"] = result["status"].pop("rz")
-    # AEP-Schätzer: the TSOs' same-day reBAP estimate (EUR/MWh). ENTSO-E A85
-    # republishes it 1:1 (live check 27./28.09.2026: 171 MTUs, max. 0.005
-    # EUR/MWh = rounding) but at times an hour later. Optional like RZ-Saldo.
+    # AEP-Schätzer: the TSOs' estimate of the reBAP until it is settled
+    # (EUR/MWh). ENTSO-E A85 republishes it 1:1 (checked 27./28.09. and
+    # 30.11.2026: max. 0.005 EUR/MWh = rounding), later. Optional.
     diag = {}
     result["diag"]["aep"] = diag
     try:
-        rows = [r for r in parse_csv(_get(session, "NrvSaldo/AepSchaetzer/Betrieblich", start, end, diag)) if start <= r["ts"] < end]
-        result["aep"] = _column(rows, "AEP-Schätzer", "AEP-Schaetzer")
+        result["aep"] = _column(_rows(session, "NrvSaldo/AepSchaetzer/Betrieblich", start, end, diag), "AEP-Schätzer", "AEP-Schaetzer")
         result["aep_status"] = "ok" if result["aep"] else "no_data"
-    except LookupError:
-        result["aep_status"] = "no_data"
     except Exception as e:  # never break the core NTP block
         result["aep_status"] = "error"
         diag["error"] = str(e)[:200]
         LOG.warning("netztransparenz aep: %s: %s", type(e).__name__, diag["error"])
+    # Settled reBAP: one price per MTU in 2026 (both columns equal in all
+    # 30,716 MTUs 01.01.-18.11.2026); kept apart in case that ever changes.
+    if quality_assured:
+        diag = {}
+        result["diag"]["rebap"] = diag
+        try:
+            rows = _rows(session, "NrvSaldo/reBAP/Qualitaetsgesichert", start, end, diag)
+            result["rebap_short"] = _column(rows, "reBAP unterdeckt")
+            result["rebap_long"] = _column(rows, "reBAP ueberdeckt", "reBAP überdeckt")
+            result["rebap_status"] = "ok" if result["rebap_short"] or result["rebap_long"] else "no_data"
+        except Exception as e:
+            result["rebap_status"] = "error"
+            diag["error"] = str(e)[:200]
+            LOG.warning("netztransparenz rebap: %s: %s", type(e).__name__, diag["error"])
     return result

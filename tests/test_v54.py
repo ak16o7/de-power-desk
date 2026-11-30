@@ -59,7 +59,9 @@ class NowcastPanelTests(unittest.TestCase):
                 patch('app.main.ntp.configured', return_value=True), \
                 patch('app.main.ntp.fetch_block', side_effect=fake_block), \
                 patch.object(m, 'NTP_IMBALANCE_NOWCAST', switch_on):
-            return m.fetch_balancing('2026-08-28', force=True), calls
+            # ENTSO-E builder (fallback) called directly, see test_v52.SystemNowTests.
+            start, end, d = m.day_bounds('2026-08-28')
+            return m.build_balancing(d, start, end, m._balancing_entsoe(start, end), fake_block(start, end, include_rz=switch_on)), calls
 
     def test_nowcast_extends_the_series_and_hour_mean(self):
         d, calls = self.run_balancing(True)

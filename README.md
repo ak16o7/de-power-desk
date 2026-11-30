@@ -19,6 +19,17 @@ Demo Website: https://de-power-desk.onrender.com/
 
 Die Markierung „bullish/bearish“ ist eine einfache Desk-Heuristik: EE-Abweichung ab ±300 MW, Residuallast ab ±500 MW, Kraftwerks-Δ ab ±300 MW. Sie ist keine Handelsempfehlung.
 
+## v5.8.8: Systembilanz und reBAP direkt von den Netzbetreibern
+
+Geprüft am 01.12.2026: ENTSO-E veröffentlicht für Deutschland dieselben Zahlen wie netztransparenz.de, nur später. A86 × 4 entspricht dem NRV-Saldo mit umgekehrtem Vorzeichen (30.11.: alle 96 Viertelstunden, im Mittel 1 MW Abweichung), A85 dem AEP-Schätzer (höchstens 0,005 €/MWh). Den abgerechneten reBAP hat netztransparenz Wochen früher: Für den 10.11. stand bei ENTSO-E am 01.12. noch die Schätzung, im Mittel 15,5 €/MWh und bis zu 224 €/MWh neben dem abgerechneten Preis. Der Satz „vorläufig, bis der offizielle ENTSO-E-Wert vorliegt“ war damit falsch.
+
+- **Quelle:** Systembilanz (= −NRV-Saldo), reBAP und aFRR/mFRR kommen nur noch von netztransparenz.de, jede Minute mit 4 kleinen Abfragen; die 34 ENTSO-E-Abfragen pro Lauf entfallen. ENTSO-E (A86, A85, A24) bleibt Rückfallebene ohne netztransparenz-Zugang oder wenn dort der NRV-Saldo fehlt, dann höchstens alle 3 Minuten.
+- **Betrieblich → abgerechnet:** Für Tage ab zwei Tagen Alter lädt das Dashboard zusätzlich die qualitätsgesicherten Werte (NRV-Saldo, aFRR/mFRR, abgerechneter reBAP) und ersetzt damit die betrieblichen je Viertelstunde. Kacheln und Diagrammköpfe sagen „betrieblich“, „Schätzung“ oder „abgerechnet“.
+- **Ganzer Liefertag:** Alle Diagramme zeigen 00:00–24:00. Kurz nach Mitternacht werden zwei Viertelstunden nicht mehr über die ganze Breite gezogen, und übereinanderliegende Panels haben dieselbe Zeitachse.
+- **y-Achse:** keine festen ganzen Zahlen mehr; ein schmaler Bereich (reBAP 188–190 €/MWh) zeigt 188,5 statt zweimal 189.
+- **Texte:** Last-Panel „Netzlast“ statt „Stromverbrauch“; Kraftwerke „Nichtverfügbarkeitsmeldungen an ENTSO-E, für DE-LU, Frankreich, Niederlande und Belgien“ statt „Marktmeldungen (REMIT), Deutschland und Nachbarn“.
+- **netztransparenz:** einmaliger Neuversuch bei Serverfehlern (5xx); fällt der betriebliche Abruf aus, reichen die qualitätsgesicherten Werte allein.
+
 ## v5.8.7: Drei Aktualisierungs-Spuren statt einer Schlange
 
 Gemessen am 30.11.2026 abends: Ein kompletter Durchlauf aller Panels dauerte 4–6 Minuten, fast nur Warten auf ENTSO-E (Systembilanz 70–100 s, Grenzflüsse 86–108 s, EE bis 108 s), aber unter 1 s Rechenzeit. Weil alles nacheinander lief, kam die Systembilanz statt alle 3 nur alle 5,4 Minuten, und die fünf kleinen netztransparenz-Abfragen (NRV-Saldo, aFRR/mFRR, AEP-Schätzer) warteten jedes Mal auf 34 ENTSO-E-Abfragen.

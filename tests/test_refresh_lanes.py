@@ -1,15 +1,19 @@
-"""Background refresher lanes and the split balancing panel (v5.8.7).
+"""Refresher lanes and the balancing panel from netztransparenz (v5.8.7, v5.8.8).
 
 Measured 30.11.2026: a full refresh cycle took 4-6 min of ENTSO-E answers but
 under 1 s of CPU, and the minute-fresh netztransparenz data queued behind it.
+On 01.12.2026 the balancing panel moved to netztransparenz alone: ENTSO-E
+A86/A85 carry the same figures later (A86 x 4 = -NRV-Saldo, A85 = AEP-Schätzer)
+and the settled reBAP weeks after netztransparenz.
 """
 import threading
 import time
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 from app import main as m
+from app.quality import panel_quality
 
 BERLIN = m.BERLIN
 
@@ -22,43 +26,38 @@ class LaneTests(unittest.TestCase):
         self.assertEqual(len(in_lanes), len(set(in_lanes)))
         self.assertEqual(set(m.BackgroundRefresher().jobs()), set(names))
 
-    def test_netztransparenz_has_a_lane_of_its_own(self):
+    def test_balancing_has_a_lane_of_its_own(self):
         lanes, every = m.BackgroundRefresher.LANES, dict(m.BackgroundRefresher.SCHEDULE)
-        self.assertEqual(lanes['ntp'], ('balancing_ntp',))   # never waits for ENTSO-E
+        self.assertEqual(lanes['balancing'], ('balancing',))   # never waits for ENTSO-E
         self.assertEqual(lanes['fast'], ('renewables', 'load'))  # renewables before load
-        self.assertEqual(every['balancing_ntp'], 60)
+        self.assertIn(every['balancing'], (60, 180))           # 60 with netztransparenz, 180 without
         self.assertLessEqual(every['renewables'], 120)
-        self.assertIn('borders', lanes['slow'])
 
     def test_run_once_by_lane(self):
         r = m.BackgroundRefresher()
         r.jobs = lambda: {n: (lambda: None) for n, _ in r.SCHEDULE}
-        self.assertEqual(r.run_once(now=10.0, lane='ntp'), ['balancing_ntp'])
+        self.assertEqual(r.run_once(now=10.0, lane='balancing'), ['balancing'])
         self.assertEqual(r.run_once(now=10.0, lane='fast'), ['renewables', 'load'])
-        self.assertEqual(r.run_once(now=10.0, lane='slow'), ['balancing', 'borders', 'outages'])
+        self.assertEqual(r.run_once(now=10.0, lane='slow'), ['borders', 'outages'])
 
-    def test_ntp_job_refreshes_the_balancing_panel_key(self):
-        d = datetime.now(BERLIN).date()
-        self.assertEqual(m.BackgroundRefresher.key_of('balancing_ntp', d), m.cache_key('balancing', d))
-
-    def test_slow_entsoe_answers_do_not_hold_up_netztransparenz(self):
+    def test_slow_entsoe_answers_do_not_hold_up_the_balancing_lane(self):
         r = m.BackgroundRefresher()
         r.SCHEDULE = tuple((n, 0) for n, _ in m.BackgroundRefresher.SCHEDULE)
         r.TICK_SECONDS = 0.01
-        release, fast_runs = threading.Event(), []
+        release, runs = threading.Event(), []
         def jobs():
             j = {n: (lambda: None) for n, _ in r.SCHEDULE}
             j['borders'] = lambda: release.wait(5)       # slow lane stuck
             j['renewables'] = lambda: release.wait(5)    # fast lane stuck
-            j['balancing_ntp'] = lambda: fast_runs.append(1)
+            j['balancing'] = lambda: runs.append(1)
             return j
         r.jobs = jobs
         r.start()
         try:
             deadline = time.time() + 3
-            while len(fast_runs) < 5 and time.time() < deadline:
+            while len(runs) < 5 and time.time() < deadline:
                 time.sleep(0.01)
-            self.assertGreaterEqual(len(fast_runs), 5)   # while borders and renewables are still stuck
+            self.assertGreaterEqual(len(runs), 5)
             self.assertNotIn('borders', r.last_ok)
             self.assertNotIn('renewables', r.last_ok)
         finally:
@@ -67,26 +66,77 @@ class LaneTests(unittest.TestCase):
         self.assertFalse(r.running)
 
 
-def ntp_part(nrv_value):
-    t = datetime(2026, 11, 30, 21, 30, tzinfo=BERLIN)
-    # Shape of ntp.fetch_block: series {datetime: float}; rz is {area column: series}.
-    return {'status': {'nrv': 'ok'}, 'diag': {'ms': time.time()}, 'nrv': {t: nrv_value}, 'afrr_up': {}, 'afrr_down': {},
-            'mfrr_up': {}, 'mfrr_down': {}, 'rz': {'50Hertz': {t: 1.0}, 'Amprion': {}}, 'rz_status': 'ok', 'aep': {t: 291.38}, 'aep_status': 'ok'}
+def block(nrv=-310.0, aep=291.38, rebap=None, quality='operational', extra_mtu=False):
+    """Shape of ntp.fetch_block for one or two MTUs of 30.11.2026."""
+    t = datetime(2026, 11, 30, 21, 30, tzinfo=BERLIN).astimezone(m.UTC)
+    ts = [t, t + timedelta(minutes=15)] if extra_mtu else [t]
+    return {'status': {'nrv': 'ok', 'afrr': 'ok', 'mfrr': 'ok'}, 'diag': {'ms': time.time()},
+            'quality': {'nrv': quality, 'afrr': quality, 'mfrr': quality},
+            'nrv': {x: nrv for x in ts}, 'afrr_up': {x: 0.0 for x in ts}, 'afrr_down': {x: 235.0 for x in ts},
+            'mfrr_up': {x: 0.0 for x in ts}, 'mfrr_down': {x: 0.0 for x in ts},
+            'rz': {}, 'rz_status': 'not_requested', 'aep': {x: aep for x in ts}, 'aep_status': 'ok',
+            'rebap_short': dict(rebap or {}), 'rebap_long': dict(rebap or {}), 'rebap_status': 'ok' if rebap else 'not_requested'}
 
 
-class RefreshBalancingTests(unittest.TestCase):
+class NtpPanelTests(unittest.TestCase):
+    d = datetime(2026, 11, 30).date()
+
+    def build(self, nd):
+        start, end, d = m.day_bounds(self.d.isoformat())
+        return m.build_balancing_ntp(d, start, end, nd)
+
+    def test_system_balance_is_minus_nrv_and_the_estimate_is_the_price(self):
+        p = self.build(block())
+        self.assertEqual(p['mode'], 'ntp')
+        self.assertEqual([q['v'] for q in p['series']['System balance MW']], [310.0])   # NRV -310 = system long
+        self.assertEqual(p['kpi']['system_now_state'], 'surplus')
+        self.assertEqual(p['kpi']['nrv_state'], 'surplus')
+        self.assertEqual(p['kpi']['imbalance_price_eur_mwh'], 291.38)
+        self.assertEqual(p['kpi']['price_status'], 'preliminary')
+        self.assertEqual(p['kpi']['imbalance_status'], 'preliminary')
+        self.assertEqual(p['kpi']['afrr_de_mw'], -235.0)
+        self.assertEqual(p['kpi']['price_source'], 'AEP-Schätzer (netztransparenz.de)')
+        self.assertEqual(set(p['sources']), {'NTP'})   # no ENTSO-E documents
+        self.assertEqual(panel_quality('balancing', p)['state'], 'complete')
+
+    def test_settled_rebap_replaces_the_estimate(self):
+        t = datetime(2026, 11, 30, 21, 30, tzinfo=BERLIN).astimezone(m.UTC)
+        p = self.build(block(rebap={t: 512.0}, quality='final'))
+        self.assertEqual(p['kpi']['imbalance_price_eur_mwh'], 512.0)
+        self.assertEqual(p['kpi']['price_status'], 'final')
+        self.assertEqual(p['kpi']['imbalance_status'], 'final')
+        self.assertEqual(p['kpi']['price_source'], 'reBAP (settled, netztransparenz.de)')
+        mixed = self.build(block(rebap={t: 512.0}, quality='mixed', extra_mtu=True))
+        self.assertEqual(mixed['kpi']['price_status'], 'mixed')       # second MTU still the estimate
+        self.assertEqual(mixed['kpi']['imbalance_status'], 'mixed')
+        self.assertEqual([q['v'] for q in mixed['series']['Imbalance price']], [512.0, 291.38])
+
+    def test_two_settled_prices_are_kept_apart(self):
+        t = datetime(2026, 11, 30, 21, 30, tzinfo=BERLIN).astimezone(m.UTC)
+        nd = block(rebap={t: 500.0})
+        nd['rebap_long'] = {t: 480.0}
+        p = self.build(nd)
+        self.assertEqual(p['kpi']['price_mode'], 'dual')
+        self.assertEqual(p['kpi']['imbalance_price_short_eur_mwh'], 500.0)
+        self.assertEqual(p['kpi']['imbalance_price_long_eur_mwh'], 480.0)
+
+
+class BalancingSourceTests(unittest.TestCase):
     def setUp(self):
         m.CACHE.clear()
-        m.BALANCING_PARTS.clear()
-        self.d = datetime.now(BERLIN).date()
-        self.key = m.cache_key('balancing', self.d)
-        self.entsoe, self.ntp = {'v': 'e1'}, ntp_part(-310.0)
-        self.patches = [
-            patch.object(m.ntp, 'configured', return_value=True),
-            patch.object(m, '_balancing_entsoe', side_effect=lambda s, e: self.entsoe),
-            patch.object(m, '_balancing_ntp', side_effect=lambda s, e: self.ntp),
-            patch.object(m, 'build_balancing', side_effect=lambda d, s, e, parts, nd: {'updated': time.time(), 'entsoe': parts, 'ntp': nd}),
-        ]
+        m.BALANCING_STATE.update(fp=None, day=None, fallback_at=0.0)
+        self.nd = block()
+        self.calls = {'ntp': [], 'entsoe': 0}
+        def fetch_block(start, end, include_rz=False, quality_assured=False):
+            self.calls['ntp'].append(quality_assured)
+            return self.nd
+        def entsoe(start, end):
+            self.calls['entsoe'] += 1
+            return {'v': 'entsoe'}
+        self.patches = [patch.object(m.ntp, 'configured', return_value=True),
+                        patch.object(m.ntp, 'fetch_block', side_effect=fetch_block),
+                        patch.object(m, '_balancing_entsoe', side_effect=entsoe),
+                        patch.object(m, 'build_balancing', side_effect=lambda d, s, e, parts, nd: {'updated': time.time(), 'mode': 'entsoe'})]
         for p in self.patches:
             p.start()
 
@@ -95,63 +145,57 @@ class RefreshBalancingTests(unittest.TestCase):
             p.stop()
 
     def panel(self):
-        return m.CACHE.get_stale(self.key, 3600)
+        d = datetime.now(BERLIN).date()
+        return m.CACHE.get_stale(m.cache_key('balancing', d), 3600)
 
-    def test_fast_lane_waits_for_the_first_entsoe_part(self):
-        self.assertFalse(m.refresh_balancing(full=False))
-        self.assertIsNone(self.panel())
+    def test_netztransparenz_alone_no_entsoe_calls(self):
+        self.assertTrue(m.refresh_balancing())
+        self.assertEqual(self.panel()['mode'], 'ntp')
+        self.assertEqual(self.calls['entsoe'], 0)
+        self.assertEqual(self.calls['ntp'], [False])       # today: nothing settled to ask for
 
-    def test_full_then_fast_only_rebuilds_when_netztransparenz_changed(self):
-        self.assertTrue(m.refresh_balancing(full=True))
-        self.assertEqual(self.panel()['entsoe'], {'v': 'e1'})
+    def test_unchanged_netztransparenz_data_is_not_stored_again(self):
+        m.refresh_balancing()
         built = self.panel()['updated']
-        self.ntp = ntp_part(-310.0)            # same values, new diag timings
-        self.assertFalse(m.refresh_balancing(full=False))
+        self.nd = block()                                  # same values, new diag timings
+        self.assertFalse(m.refresh_balancing())
         self.assertEqual(self.panel()['updated'], built)
-        self.ntp = ntp_part(-120.0)            # a new NRV value
-        self.assertTrue(m.refresh_balancing(full=False))
-        self.assertEqual(self.panel()['ntp']['nrv'], ntp_part(-120.0)['nrv'])
-        self.assertEqual(self.panel()['entsoe'], {'v': 'e1'})   # last ENTSO-E part reused
+        self.nd = block(nrv=-120.0)
+        self.assertTrue(m.refresh_balancing())
+        self.assertEqual(self.panel()['kpi']['system_now_mw'], 120.0)
 
-    def test_a_full_run_does_not_roll_back_newer_netztransparenz_data(self):
-        m.refresh_balancing(full=True)
-        newer = ntp_part(-50.0)
-        with m.BALANCING_LOCK:   # the fast lane finished after the slow lane's netztransparenz call
-            m.BALANCING_PARTS[self.d.isoformat()].update(ntp=newer, ntp_at=time.monotonic() + 3600)
-        self.entsoe, self.ntp = {'v': 'e2'}, ntp_part(-310.0)
-        self.assertTrue(m.refresh_balancing(full=True))
-        self.assertEqual(self.panel()['entsoe'], {'v': 'e2'})
-        self.assertEqual(self.panel()['ntp']['nrv'], newer['nrv'])
+    def test_without_nrv_entsoe_fallback_at_most_every_few_minutes(self):
+        self.nd = {**block(), 'status': {'nrv': 'error', 'afrr': 'ok', 'mfrr': 'ok'}, 'nrv': {}}
+        with self.assertLogs('de_power_desk', level='WARNING'):
+            self.assertTrue(m.refresh_balancing())
+        self.assertEqual(self.panel()['mode'], 'entsoe')
+        self.assertFalse(m.refresh_balancing())            # a minute later: no second ENTSO-E run
+        self.assertEqual(self.calls['entsoe'], 1)
+        self.nd = block()                                  # netztransparenz is back
+        self.assertTrue(m.refresh_balancing())
+        self.assertEqual(self.panel()['mode'], 'ntp')
 
-    def test_netztransparenz_failure_in_a_full_run_still_rebuilds_with_entsoe(self):
-        m.refresh_balancing(full=True)
-        self.entsoe = {'v': 'e3'}
-        with patch.object(m, '_balancing_ntp', side_effect=RuntimeError('ntp down')), self.assertLogs('de_power_desk', level='WARNING'):
-            self.assertTrue(m.refresh_balancing(full=True))
-        self.assertEqual(self.panel()['entsoe'], {'v': 'e3'})
-        self.assertEqual(self.panel()['ntp']['nrv'], ntp_part(-310.0)['nrv'])   # previous part kept
+    def test_without_credentials_entsoe(self):
+        with patch.object(m.ntp, 'configured', return_value=False):
+            self.assertTrue(m.refresh_balancing())
+        self.assertEqual(self.panel()['mode'], 'entsoe')
+        self.assertEqual(self.calls['ntp'], [])
+
+    def test_older_days_ask_for_settled_values(self):
+        old = (datetime.now(BERLIN).date() - timedelta(days=14)).isoformat()
+        yesterday = (datetime.now(BERLIN).date() - timedelta(days=1)).isoformat()
+        m.fetch_balancing(yesterday, force=True)
+        m.fetch_balancing(old, force=True)
+        self.assertEqual(self.calls['ntp'], [False, True])
+        self.assertEqual(self.calls['entsoe'], 0)
 
     def test_fingerprint_follows_values_not_timings(self):
-        a, b = ntp_part(-310.0), ntp_part(-310.0)
+        a, b = block(), block()
         b['diag'] = {'other': 1}
         self.assertEqual(m._ntp_fingerprint(a), m._ntp_fingerprint(b))
-        b['rz']['Amprion'] = {datetime(2026, 11, 30, 21, 45, tzinfo=BERLIN): 5.0}
+        b['aep'] = {k: 300.0 for k in b['aep']}
         self.assertNotEqual(m._ntp_fingerprint(a), m._ntp_fingerprint(b))
         self.assertIsNone(m._ntp_fingerprint(None))
-
-    def test_without_netztransparenz_the_fast_job_does_nothing(self):
-        with patch.object(m.ntp, 'configured', return_value=False):
-            self.assertFalse(m.refresh_balancing(full=False))
-
-    def test_parts_of_previous_days_are_dropped(self):
-        m.BALANCING_PARTS['2020-01-01'] = {'entsoe': {}}
-        m.refresh_balancing(full=True)
-        self.assertEqual(list(m.BALANCING_PARTS), [self.d.isoformat()])
-
-    def test_visitor_path_still_fetches_both_parts(self):
-        out = m.fetch_balancing(None, force=True)
-        self.assertEqual(out['entsoe'], {'v': 'e1'})
-        self.assertEqual(out['ntp']['nrv'], self.ntp['nrv'])
 
 
 if __name__ == '__main__':
