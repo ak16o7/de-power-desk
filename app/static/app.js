@@ -174,11 +174,12 @@
   // ends at 14:00 showed its 14:00 value at 14:15, 14:30 and 14:45, and on the
   // right half of a step the next MTU was shown. One invisible companion trace
   // per subplot (unified hover only lists traces of the hovered subplot) has a
-  // point in the MIDDLE of every MTU [t, t+step), so the nearest point is the
-  // MTU under the cursor. It carries the Berlin time of t and the value each
+  // point at the start t of every MTU [t, t+step), so the hover line and box
+  // sit on the step's edge. It carries the Berlin time of t and the value each
   // series holds during that MTU (an hourly value in all four of its MTUs);
   // a series without a value there has no row. The visible traces do not
-  // hover themselves. The companion stays inside the drawn x extent.
+  // hover themselves. Which MTU is hovered is decided by snapHover(): the one
+  // under the cursor, not the nearest start.
   // Points a step line adds only for drawing (see stepped()); never in a tooltip or the x range.
   const drawOnly = (t) => new Set(t.meta?.drawOnly || []);
   // Resolution of a series: its smallest spacing (15 min if it has one point).
@@ -240,9 +241,10 @@
           if (yv === null) yv = r.t.y[p.i];
           if (r.shown) rows.push(`<span style="color:${r.color}">━</span> ${esc(r.t.name)}: ${esc(hoverValue(r.t, p.i))}`);
         });
-        x.push(utcX(m + a.fine / 2)); y.push(yv); customdata.push(rows.join('<br>'));
+        x.push(utcX(m)); y.push(yv); customdata.push(rows.join('<br>'));
       });
       return { type: 'scatter', mode: 'markers', x, y, customdata, yaxis: axis, name: '', showlegend: false,
+        meta: { mtu: grid, fine: a.fine },
         marker: { opacity: 0, size: 1 }, hovertemplate: '%{customdata}<extra></extra>' };
     });
     // Plotly ignores hoverinfo when a hovertemplate is set, so drop the template (hoverValue has read it).
@@ -353,6 +355,7 @@
     if (!traces.some((t) => t.x && t.x.length)) {
       if (window.Plotly) Plotly.purge(el);
       delete el.dataset.sync;
+      delete el.dataset.snap;
       el.innerHTML = `<div class="empty">${tr('noData')}</div>`;
       return;
     }
@@ -373,7 +376,11 @@
     layout.xaxis = Object.assign({}, layout.xaxis, ticks, { unifiedhovertitle: { text: ' ' }, showticklabels: xLabels },
       range ? { range, autorange: false } : {});
     if (!xLabels) layout.margin = Object.assign({}, m, { b: 6 });
-    Plotly.react(el, withBerlinTime(traces), layout, PLOT_CFG).then(() => syncZoom(el));
+    const all = withBerlinTime(traces);
+    const grids = all.filter((t) => t.meta?.mtu);
+    el._mtu = grids.length ? { starts: [...new Set(grids.flatMap((t) => t.meta.mtu))].sort((u, v) => u - v),
+      fine: Math.min(...grids.map((t) => t.meta.fine)) } : null;
+    Plotly.react(el, all, layout, PLOT_CFG).then(() => { syncZoom(el); snapHover(el); });
   }
   const NARROW_PX = 560;
   const isNarrow = (el) => (el.clientWidth || 800) < NARROW_PX;
@@ -395,6 +402,27 @@
   const SYNC = [['chRes', 'chResDiff'], ['chLoad', 'chLoadDiff'], ['chSys', 'chRebap', 'chReg']];
   const groupOf = (id) => SYNC.find((g) => g.includes(id)) || [id];
   let syncing = false;
+  // Plotly hovers the point nearest to the cursor. Before it does, the hover
+  // is pointed at the start of the MTU under the cursor (xval), so the whole
+  // step [t, t+step) shows MTU t. Outside every MTU (a gap, after the last
+  // value) there is no tooltip. Calls without a mouse position pass through.
+  function snapHover(el) {
+    if (el.dataset.snap || !el.on) return;
+    el.dataset.snap = '1';
+    el.on('plotly_beforehover', (evt) => {
+      const g = el._mtu, drag = el.querySelector('.nsewdrag');
+      if (!g || !drag || !evt || typeof evt.clientX !== 'number') return undefined;
+      const ms = el._fullLayout.xaxis.p2c(evt.clientX - drag.getBoundingClientRect().left);
+      let lo = 0, hi = g.starts.length - 1, start = null;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (g.starts[mid] <= ms) { start = g.starts[mid]; lo = mid + 1; } else hi = mid - 1;
+      }
+      if (start === null || ms >= start + g.fine) { Plotly.Fx.unhover(el); return false; }
+      evt.xval = start;
+      return undefined;
+    });
+  }
   function syncZoom(el) {
     if (el.dataset.sync || !el.on) return;
     el.dataset.sync = '1';
