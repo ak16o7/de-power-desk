@@ -65,23 +65,25 @@ class RefresherTests(unittest.TestCase):
     def test_first_tick_runs_everything_in_order_renewables_before_load(self):
         r, order = self.make()
         ran = r.run_once(now=1000.0)
-        self.assertEqual(ran, ['balancing', 'renewables', 'load', 'borders', 'outages'])
+        self.assertEqual(ran, ['balancing_ntp', 'renewables', 'load', 'balancing', 'borders', 'outages'])
         self.assertLess(order.index('renewables'), order.index('load'))
 
     def test_intervals_are_respected(self):
         r, order = self.make()
         r.run_once(now=1000.0)
         order.clear()
-        self.assertEqual(r.run_once(now=1000.0 + 179), [])
-        self.assertEqual(r.run_once(now=1000.0 + 180), ['balancing'])
-        self.assertEqual(r.run_once(now=1000.0 + 300), ['renewables', 'load', 'borders'])
-        self.assertEqual(r.run_once(now=1000.0 + 900), ['balancing', 'renewables', 'load', 'borders', 'outages'])
+        self.assertEqual(r.run_once(now=1000.0 + 59), [])
+        self.assertEqual(r.run_once(now=1000.0 + 60), ['balancing_ntp'])
+        self.assertEqual(r.run_once(now=1000.0 + 120), ['balancing_ntp', 'renewables', 'load'])
+        self.assertEqual(r.run_once(now=1000.0 + 180), ['balancing_ntp', 'balancing'])
+        self.assertEqual(r.run_once(now=1000.0 + 300), ['balancing_ntp', 'renewables', 'load', 'borders'])
+        self.assertEqual(r.run_once(now=1000.0 + 900), ['balancing_ntp', 'renewables', 'load', 'balancing', 'borders', 'outages'])
 
     def test_one_failing_job_does_not_stop_the_others_and_is_reported(self):
         r, order = self.make(fail='borders')
         with self.assertLogs('de_power_desk', level='WARNING'):
             r.run_once(now=1.0)
-        self.assertEqual(order, ['balancing', 'renewables', 'load', 'borders', 'outages'])
+        self.assertEqual(order, ['balancing_ntp', 'renewables', 'load', 'balancing', 'borders', 'outages'])
         self.assertIn('borders', r.last_error)
         self.assertIn('outages', r.last_ok)
 
@@ -120,10 +122,11 @@ class RefresherTests(unittest.TestCase):
         r.start()
         try:
             deadline = time.time() + 2
-            while not r.last_ok and time.time() < deadline:
+            while not {'balancing', 'balancing_ntp'} <= set(r.last_ok) and time.time() < deadline:
                 time.sleep(0.02)
             self.assertTrue(r.running)
-            self.assertIn('balancing', r.last_ok)
+            self.assertIn('balancing', r.last_ok)       # slow lane
+            self.assertIn('balancing_ntp', r.last_ok)   # fast lane
         finally:
             r.stop()
         self.assertFalse(r.running)

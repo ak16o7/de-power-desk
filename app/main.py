@@ -33,7 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from app import ntp
 from app.quality import classify_notice, outage_breakdown, panel_quality
 
-VERSION = "5.8.6"
+VERSION = "5.8.7"
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 
@@ -1672,224 +1672,310 @@ def _fetch_activation_family(family, start, end):
     state = "ok" if net else "partial" if any(v["net"] for v in per_area.values()) else "error" if any(v["state"] == "error" for v in per_area.values()) else "no_data"
     return {"up": up, "down": down, "net": net, "state": state, "areas": per_area, "sources": status}
 
+# The balancing panel has two kinds of sources: four ENTSO-E documents (34
+# calls, often 20-100 s) and netztransparenz.de (5 small calls, ~1-2 s, about
+# 7 min after the MTU for NRV-Saldo/aFRR/mFRR, ~21 min for the AEP-Schaetzer).
+# The background refresher fetches them on separate lanes: ENTSO-E every few
+# minutes, netztransparenz every minute, and the panel is rebuilt from the
+# newest part of each (refresh_balancing). Visitors' requests for other days
+# still fetch both at once (fetch_balancing).
+def _balancing_entsoe(start: datetime, end: datetime) -> dict[str, Any]:
+    # Independent documents: fetched together, the part takes as long as the
+    # slowest one (A24 aFRR, ~5-20 s) instead of the sum.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        fa = pool.submit(_fetch_activation_family, "aFRR", start, end)
+        fm = pool.submit(_fetch_activation_family, "mFRR", start, end)
+        fp = pool.submit(_query_balancing_doc_with_fallback, "A85", start, end)
+        fv = pool.submit(_query_balancing_doc_with_fallback, "A86", start, end)
+        return {"afrr": fa.result(), "mfrr": fm.result(), "a85": fp.result(), "a86": fv.result()}
+
+
+def _balancing_ntp(start: datetime, end: datetime) -> dict[str, Any] | None:
+    return ntp.fetch_block(start, end, NTP_IMBALANCE_NOWCAST) if ntp.configured() else None
+
+
+def _ntp_fingerprint(ntp_data: dict[str, Any] | None) -> str | None:
+    """What the panel shows from netztransparenz (values and states, not timings)."""
+    if ntp_data is None:
+        return None
+    def canon(v: Any) -> Any:  # series {datetime: float}; rz is {area: series}
+        if isinstance(v, dict):
+            return sorted((k.isoformat() if isinstance(k, datetime) else str(k), canon(x)) for k, x in v.items())
+        return v
+    keys = ("nrv", "afrr_up", "afrr_down", "mfrr_up", "mfrr_down", "rz", "aep", "status", "rz_status", "aep_status")
+    return repr([(k, canon(ntp_data.get(k))) for k in keys])
+
+
 def fetch_balancing(day: str | None, force: bool = False) -> dict[str, Any]:
     start, end, d = day_bounds(day)
     key = cache_key("balancing", d)
 
     def work():
-        # All five sources are independent; fetched together, the panel takes
-        # as long as the slowest one (A24 aFRR, ~5-20 s) instead of the sum.
-        with ThreadPoolExecutor(max_workers=5) as pool:
-            fa = pool.submit(_fetch_activation_family, "aFRR", start, end)
-            fm = pool.submit(_fetch_activation_family, "mFRR", start, end)
-            fp = pool.submit(_query_balancing_doc_with_fallback, "A85", start, end)
-            fv = pool.submit(_query_balancing_doc_with_fallback, "A86", start, end)
-            fn = pool.submit(ntp.fetch_block, start, end, NTP_IMBALANCE_NOWCAST) if ntp.configured() else None
-            afrr, mfrr = fa.result(), fm.result()
-            price_rows_raw, a85_status, a85_scope = fp.result()
-            volume_rows_raw, a86_status, a86_scope = fv.result()
-            ntp_data: dict[str, Any] | None = fn.result() if fn is not None else None
-        afrr_up, afrr_down, afrr_net = afrr["up"], afrr["down"], afrr["net"]
-        mfrr_up, mfrr_down, mfrr_net = mfrr["up"], mfrr["down"], mfrr["net"]
-        afrr_state, mfrr_state = afrr["state"], mfrr["state"]
-        activation_net = add_series_complete(afrr_net, mfrr_net)
-
-        # A partial subset of the four German control areas is diagnostic data,
-        # not a Germany-wide total/price. Suppress the numeric series unless an
-        # aggregate DE-LU/DE fallback was available.
-        price_partial = a85_scope.endswith("(partial)")
-        volume_partial = a86_scope.endswith("(partial)")
-        price_rows = [] if price_partial else latest_revision_rows(price_rows_raw, ("source_area", "category", "ts"))
-        # Direction is NOT part of the revision identity: the newest revision of
-        # an MTU replaces all older directions (see latest_revision_groups).
-        volume_rows = [] if volume_partial else latest_revision_groups(volume_rows_raw, ("source_area", "business", "ts"))
-        if a85_scope == "German control areas":
-            times = set.intersection(*({r["ts"] for r in price_rows if r.get("source_area") == a} for a in BALANCING_AREAS))
-            price_rows = [r for r in price_rows if r["ts"] in times]
-        a86_ignored: dict[str, dict[str, list[str]]] = {}
-        per_area: dict[str, dict[datetime, float]] = {}
-        if a86_scope == "German control areas":
-            for a in BALANCING_AREAS:
-                per_area[a], ignored = imbalance_volume_series([r for r in volume_rows if r.get("source_area") == a])
-                if ignored:
-                    a86_ignored[a] = ignored
-            imbalance_volume = add_series_complete(*(per_area[a] for a in BALANCING_AREAS))
-        else:
-            imbalance_volume, ignored = imbalance_volume_series(volume_rows)
-            if ignored:
-                a86_ignored[a86_scope] = ignored
-        if a86_ignored:
-            LOG.warning("A86: ignored unexpected codes %s", a86_ignored)
-        categories = {r.get("category") for r in price_rows}
-        price_long = mean_series(price_rows, "A04") if "A04" in categories else {}
-        price_short = mean_series(price_rows, "A05") if "A05" in categories else {}
-        uncategorized_rows = [r for r in price_rows if not r.get("category")]
-        price_single = mean_series(uncategorized_rows) if uncategorized_rows else {}
-
-        # Germany settles imbalance at one price (reBAP). When the A04/A05
-        # categories are identical at every MTU, show one line, not two.
-        common_price_t = set(price_long) & set(price_short)
-        if not price_single and common_price_t and all(abs(price_long[t] - price_short[t]) < 1e-6 for t in common_price_t) \
-                and set(price_long) == set(price_short):
-            price_single = dict(price_long)
-            price_mode = "single"
-        else:
-            price_mode = "single" if price_single else "dual" if (price_long or price_short) else "none"
-
-        # D > 0 surplus (long), D < 0 deficit (short); DDD v3r4 17.1.H, and
-        # cross-checked live against aFRR direction and NRV-Saldo.
-        ivp = latest_point(imbalance_volume)
-        imbalance_state = None
-        if ivp:
-            imbalance_state = "surplus" if ivp[1] > 0 else "deficit" if ivp[1] < 0 else "balanced"
-        # Preliminary extension of the A86 sum from netztransparenz: per area
-        # from RZ-Saldo (needs A86 per control area), else from NRV-Saldo.
-        imbalance_nowcast_series: dict[datetime, float] = {}
-        if NTP_IMBALANCE_NOWCAST and ntp_data:
-            rz = ntp_data.get("rz") if a86_scope == "German control areas" else None
-            nowcast = imbalance_nowcast(per_area, rz or {}, imbalance_volume, ntp_data.get("nrv") or {})
-            imbalance_nowcast_series = {t: v for t, v in nowcast.items() if t < end}
-        imbalance_combined = {**imbalance_volume, **imbalance_nowcast_series}
-        combined_last = latest_point(imbalance_combined)
-        imbalance_1h = trailing_mean(imbalance_combined, combined_last[0]) if combined_last else None
-        # reBAP: A85 is the TSOs' AEP-Schätzer republished by ENTSO-E, at
-        # times an hour late. MTUs after the last A85 value come straight from
-        # netztransparenz (same figure, same status: an estimate).
-        price_ntp: dict[datetime, float] = {}
-        if ntp_data and ntp_data.get("aep") and price_mode in ("single", "none"):
-            last_price = max(price_single) if price_single else None
-            price_ntp = {t: v for t, v in ntp_data["aep"].items() if t < end and (last_price is None or t > last_price)}
-            if price_ntp:
-                price_single = {**price_single, **price_ntp}
-                price_mode = "single"
-        price_series_for_status = price_single or price_short or price_long
-        price_point = latest_point(price_series_for_status)
-        # Same-day reBAP/imbalance values are operational estimates; the settled
-        # reBAP follows days to weeks later as quality-assured data
-        # (netztransparenz.de). Only an explicit docStatus A02 counts as final.
-        price_status = "preliminary" if price_point and price_point[0] in price_ntp else publication_status(price_rows, price_point[0] if price_point else None)
-        volume_status = publication_status(volume_rows, ivp[0] if ivp else None)
-
-        # Germany-wide activation from ENTSO-E needs all four LFAs. When one is
-        # missing, expose the sum of the publishing areas explicitly labelled
-        # as partial instead of showing nothing at all.
-        def partial_family(fam: dict[str, Any]) -> dict[str, Any]:
-            have = [a for a in BALANCING_AREAS if fam["areas"].get(a, {}).get("net")]
-            missing = [a for a in BALANCING_AREAS if a not in have]
-            net = add_series_complete(*(fam["areas"][a]["net"] for a in have)) if have else {}
-            return {"net": net, "areas": have, "missing": missing}
-        afrr_partial, mfrr_partial = partial_family(afrr), partial_family(mfrr)
-
-        # Optional: complete German block data from netztransparenz.de.
-        nrv = ntp_data["nrv"] if ntp_data else {}
-        ntp_afrr_net = subtract_series(ntp_data["afrr_up"], ntp_data["afrr_down"]) if ntp_data else {}
-        ntp_mfrr_net = subtract_series(ntp_data["mfrr_up"], ntp_data["mfrr_down"]) if ntp_data else {}
-        nrvp = latest_point(nrv)
-
-        # "System now": A86 x 4 and -NRV-Saldo are the same quantity in MW
-        # (live r = -0.993..-0.999 at lag 0), but netztransparenz publishes
-        # ~10 min after the MTU while the A86 German sum waits for the slowest
-        # TSO (~25-40 min). The headline therefore uses whichever is newer;
-        # on a tie A86 (the balance by definition) wins.
-        now_candidates = []
-        if ivp:
-            now_candidates.append((ivp[0], 1, ivp[1] * 4, "A86 (ENTSO-E)"))
-        if nrvp:
-            now_candidates.append((nrvp[0], 0, -nrvp[1], "NRV-Saldo (netztransparenz.de)"))
-        system_now = max(now_candidates) if now_candidates else None
-        if system_now and system_now[1] == 0:
-            system_now_series = {t: -v for t, v in nrv.items()}
-        else:
-            system_now_series = {t: v * 4 for t, v in imbalance_volume.items()}
-
-        def latest_val(ss: dict[datetime, float]) -> float | None:
-            pp = latest_point(ss); return round(pp[1], 3) if pp else None
-        def doc_state(rows: list[dict[str, Any]], statuses: dict[str, str], scope: str) -> str:
-            if scope.endswith("(partial)"): return "partial"
-            if rows: return "ok"
-            if any(v == "error" for v in statuses.values()): return "error"
-            return "no_data"
-
-        freshness_candidates = [latest_point(activation_net), latest_point(afrr_net), latest_point(mfrr_net), latest_point(imbalance_volume), latest_point(price_single), latest_point(price_long), latest_point(price_short), nrvp]
-        fresh = [p for p in freshness_candidates if p]
-        freshest = max(fresh, key=lambda p:p[0]) if fresh else None
-        activation_state = "ok" if activation_net else "partial" if (afrr_net or mfrr_net or afrr_partial["net"]) else "partial" if "partial" in (afrr_state, mfrr_state) else "error" if "error" in (afrr_state, mfrr_state) else "no_data"
-        de_afrr = ntp_afrr_net or afrr_net
-        de_mfrr = ntp_mfrr_net or mfrr_net
-        activation_source = "netztransparenz.de (German block, all 4 TSOs)" if ntp_afrr_net else "ENTSO-E A24 (all 4 LFAs)" if afrr_net else "ENTSO-E A24 partial" if afrr_partial["net"] else None
-
-        sources = {
-            "12.3.E": {"state": activation_state, "label": "ENTSO-E activated balancing energy", "scope": "4 German LFA/SCA · A67/A68 aFRR · A60/A61 mFRR"},
-            "A85": {"state": doc_state(price_rows_raw, a85_status, a85_scope), "label": "Imbalance price (reBAP)", "scope": a85_scope},
-            "A86": {"state": doc_state(volume_rows_raw, a86_status, a86_scope), "label": "Total imbalance volume", "scope": a86_scope,
-                    **({"ignored": a86_ignored} if a86_ignored else {})},
-        }
-        if ntp_data is not None:
-            st = ntp_data["status"]
-            state = "ok" if all(v == "ok" for v in st.values()) else "partial" if any(v == "ok" for v in st.values()) else "error"
-            sources["NTP"] = {"state": state, "label": "netztransparenz.de NRV-Saldo + aFRR/mFRR", "scope": "German control block", "detail": st, "diag": ntp_data.get("diag", {}),
-                              "rz_saldo": ntp_data.get("rz_status", "not_requested"), "aep_schaetzer": ntp_data.get("aep_status", "no_data")}
-        else:
-            sources["NTP"] = {"state": "not_configured", "label": "netztransparenz.de", "scope": "set NTP_CLIENT_ID / NTP_CLIENT_SECRET"}
-
-        return {
-            "date": d.isoformat(), "updated": datetime.now(BERLIN).isoformat(),
-            "series": {
-                "aFRR activated up": as_points(afrr_up), "aFRR activated down": as_points(afrr_down), "aFRR net": as_points(afrr_net),
-                "mFRR activated up": as_points(mfrr_up), "mFRR activated down": as_points(mfrr_down), "mFRR net": as_points(mfrr_net),
-                "aFRR net partial": as_points(afrr_partial["net"]), "mFRR net partial": as_points(mfrr_partial["net"]),
-                "Net activation": as_points(activation_net), "Net imbalance volume": as_points(imbalance_volume),
-                "Net imbalance volume nowcast": as_points(imbalance_nowcast_series),
-                "Imbalance price": as_points(price_single), "Imbalance price long": as_points(price_long), "Imbalance price short": as_points(price_short),
-                "NRV-Saldo": as_points(nrv), "aFRR net DE": as_points(de_afrr), "mFRR net DE": as_points(de_mfrr),
-            },
-            "kpi": {
-                "imbalance_volume_mwh": round(ivp[1], 3) if ivp else None, "imbalance_state": imbalance_state,
-                "imbalance_avg_mw": round(ivp[1] * 4, 1) if ivp else None,
-                "imbalance_1h_avg_mw": round(imbalance_1h * 4, 1) if imbalance_1h is not None else None,
-                "imbalance_1h_as_of": combined_last[0].isoformat() if combined_last else None,
-                "imbalance_nowcast_points": len(imbalance_nowcast_series),
-                "imbalance_nowcast_through": latest_timestamp(imbalance_nowcast_series),
-                "imbalance_status": volume_status, "price_status": price_status,
-                "system_now_mw": round(system_now[2], 1) if system_now else None,
-                "system_now_state": (("surplus" if system_now[2] > 0 else "deficit" if system_now[2] < 0 else "balanced") if system_now else None),
-                "system_now_as_of": system_now[0].isoformat() if system_now else None,
-                "system_now_source": system_now[3] if system_now else None,
-                "system_now_changes": change_windows(system_now_series) if system_now else {"d15_mw": None, "d30_mw": None, "d60_mw": None},
-                "as_of": ivp[0].isoformat() if ivp else None, "basis": "A86 total imbalance volume",
-                "changes": change_windows(imbalance_volume),
-                "net_activation_mw": latest_val(activation_net), "afrr_net_mw": latest_val(afrr_net), "mfrr_net_mw": latest_val(mfrr_net),
-                "afrr_de_mw": latest_val(de_afrr), "mfrr_de_mw": latest_val(de_mfrr), "activation_source": activation_source,
-                "afrr_partial_mw": latest_val(afrr_partial["net"]), "afrr_partial_areas": afrr_partial["areas"], "afrr_missing_areas": afrr_partial["missing"],
-                "mfrr_partial_mw": latest_val(mfrr_partial["net"]), "mfrr_missing_areas": mfrr_partial["missing"],
-                "nrv_saldo_mw": round(nrvp[1], 1) if nrvp else None, "nrv_as_of": nrvp[0].isoformat() if nrvp else None,
-                "nrv_state": ("deficit" if nrvp[1] > 0 else "surplus" if nrvp[1] < 0 else "balanced") if nrvp else None,
-                "price_mode": price_mode,
-                "price_ntp_points": len(price_ntp),
-                "price_source": "AEP-Schätzer (netztransparenz.de)" if price_point and price_point[0] in price_ntp else "A85 (ENTSO-E)" if price_point else None,
-                "imbalance_price_eur_mwh": latest_val(price_single),
-                "imbalance_price_long_eur_mwh": latest_val(price_long), "imbalance_price_short_eur_mwh": latest_val(price_short),
-                "price_as_of": latest_timestamp(price_single or price_short or price_long),
-                "day_avg_price_eur_mwh": round(statistics.mean(price_single.values()), 2) if price_single else None,
-                "day_max_price_eur_mwh": round(max(price_single.values()), 2) if price_single else None,
-                "day_min_price_eur_mwh": round(min(price_single.values()), 2) if price_single else None,
-            },
-            "freshness": {
-                "latest_through": freshest[0].isoformat() if freshest else None,
-                "activation_through": latest_timestamp(de_afrr or afrr_partial["net"]),
-                "volume_through": latest_timestamp(imbalance_volume),
-                "price_through": latest_timestamp(price_single or price_short or price_long),
-                "nrv_through": latest_timestamp(nrv),
-            },
-            "sources": sources,
-            "activation_sources": {"aFRR": afrr["sources"], "mFRR": mfrr["sources"]},
-            "activation_areas": {family: {area: {"state": v["state"], "selected_processes": v["selected_processes"],
-                "up": as_points(v["up"]), "down": as_points(v["down"]), "net": as_points(v["net"])}
-                for area, v in data["areas"].items()} for family, data in (("aFRR", afrr), ("mFRR", mfrr))},
-            "note": "Imbalance: A86 businessType A19 (total imbalance volume D), MWh per 15 min; flowDirection A01 = surplus (+, long), A02 = deficit (-, short), A03 = balanced (0); unknown codes are dropped and listed under sources.A86.ignored. reBAP: A85; same-day values are preliminary (identical to the TSOs' AEP-Schaetzer on netztransparenz.de, checked 24.09.2026), final only if docStatus = A02. Germany-wide aFRR/mFRR comes from netztransparenz.de when configured; ENTSO-E A24 lacks Amprion, so its sum is shown only as an explicitly partial figure.",
-        }
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fe = pool.submit(_balancing_entsoe, start, end)
+            fn = pool.submit(_balancing_ntp, start, end)
+            parts, ntp_data = fe.result(), fn.result()
+        return build_balancing(d, start, end, parts, ntp_data)
 
     return cached(key, ttl_for(d, max(CACHE_SECONDS, 600)), force, work)
+
+
+BALANCING_LOCK = threading.Lock()
+BALANCING_PARTS: dict[str, dict[str, Any]] = {}  # today only: newest ENTSO-E part, newest netztransparenz part
+
+
+def refresh_balancing(full: bool) -> bool:
+    """Today's balancing panel for the background refresher; True if rebuilt.
+
+    full: ENTSO-E and netztransparenz (slow lane). Otherwise netztransparenz
+    only (fast lane), combined with the last ENTSO-E part; skipped while there
+    is none yet, and when netztransparenz has nothing new. Each part is
+    replaced only by a newer fetch, and the panel is always built from the
+    newest of both under one lock, so neither lane can roll the other back.
+    """
+    start, end, d = day_bounds(None)
+    key = cache_key("balancing", d)
+
+    def fetch_ntp() -> tuple[dict[str, Any] | None, float]:
+        return _balancing_ntp(start, end), time.monotonic()
+
+    if full:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fe = pool.submit(_balancing_entsoe, start, end)
+            fn = pool.submit(fetch_ntp)
+            entsoe = fe.result()
+            try:
+                ntp_data, ntp_at = fn.result()
+            except Exception as e:  # the ENTSO-E part is still worth a rebuild
+                log_upstream("balancing netztransparenz", e)
+                ntp_data, ntp_at = None, 0.0
+    else:
+        if not ntp.configured():
+            return False
+        entsoe = None
+        ntp_data, ntp_at = fetch_ntp()
+    with BALANCING_LOCK:
+        for other in [k for k in BALANCING_PARTS if k != d.isoformat()]:
+            BALANCING_PARTS.pop(other)
+        parts = BALANCING_PARTS.setdefault(d.isoformat(), {})
+        if entsoe is not None:
+            parts["entsoe"] = entsoe
+        if ntp_data is not None and ntp_at >= parts.get("ntp_at", 0.0):
+            parts["ntp"], parts["ntp_at"] = ntp_data, ntp_at
+        if "entsoe" not in parts:
+            return False
+        fingerprint = _ntp_fingerprint(parts.get("ntp"))
+        if not full and fingerprint == parts.get("built_fp"):
+            return False
+        CACHE.set(key, build_balancing(d, start, end, parts["entsoe"], parts.get("ntp")), ttl_for(d, max(CACHE_SECONDS, 600)))
+        parts["built_fp"] = fingerprint
+        return True
+
+
+def build_balancing(d: Date, start: datetime, end: datetime, parts: dict[str, Any],
+                    ntp_data: dict[str, Any] | None) -> dict[str, Any]:
+    afrr, mfrr = parts["afrr"], parts["mfrr"]
+    price_rows_raw, a85_status, a85_scope = parts["a85"]
+    volume_rows_raw, a86_status, a86_scope = parts["a86"]
+    afrr_up, afrr_down, afrr_net = afrr["up"], afrr["down"], afrr["net"]
+    mfrr_up, mfrr_down, mfrr_net = mfrr["up"], mfrr["down"], mfrr["net"]
+    afrr_state, mfrr_state = afrr["state"], mfrr["state"]
+    activation_net = add_series_complete(afrr_net, mfrr_net)
+
+    # A partial subset of the four German control areas is diagnostic data,
+    # not a Germany-wide total/price. Suppress the numeric series unless an
+    # aggregate DE-LU/DE fallback was available.
+    price_partial = a85_scope.endswith("(partial)")
+    volume_partial = a86_scope.endswith("(partial)")
+    price_rows = [] if price_partial else latest_revision_rows(price_rows_raw, ("source_area", "category", "ts"))
+    # Direction is NOT part of the revision identity: the newest revision of
+    # an MTU replaces all older directions (see latest_revision_groups).
+    volume_rows = [] if volume_partial else latest_revision_groups(volume_rows_raw, ("source_area", "business", "ts"))
+    if a85_scope == "German control areas":
+        times = set.intersection(*({r["ts"] for r in price_rows if r.get("source_area") == a} for a in BALANCING_AREAS))
+        price_rows = [r for r in price_rows if r["ts"] in times]
+    a86_ignored: dict[str, dict[str, list[str]]] = {}
+    per_area: dict[str, dict[datetime, float]] = {}
+    if a86_scope == "German control areas":
+        for a in BALANCING_AREAS:
+            per_area[a], ignored = imbalance_volume_series([r for r in volume_rows if r.get("source_area") == a])
+            if ignored:
+                a86_ignored[a] = ignored
+        imbalance_volume = add_series_complete(*(per_area[a] for a in BALANCING_AREAS))
+    else:
+        imbalance_volume, ignored = imbalance_volume_series(volume_rows)
+        if ignored:
+            a86_ignored[a86_scope] = ignored
+    if a86_ignored:
+        LOG.warning("A86: ignored unexpected codes %s", a86_ignored)
+    categories = {r.get("category") for r in price_rows}
+    price_long = mean_series(price_rows, "A04") if "A04" in categories else {}
+    price_short = mean_series(price_rows, "A05") if "A05" in categories else {}
+    uncategorized_rows = [r for r in price_rows if not r.get("category")]
+    price_single = mean_series(uncategorized_rows) if uncategorized_rows else {}
+
+    # Germany settles imbalance at one price (reBAP). When the A04/A05
+    # categories are identical at every MTU, show one line, not two.
+    common_price_t = set(price_long) & set(price_short)
+    if not price_single and common_price_t and all(abs(price_long[t] - price_short[t]) < 1e-6 for t in common_price_t) \
+            and set(price_long) == set(price_short):
+        price_single = dict(price_long)
+        price_mode = "single"
+    else:
+        price_mode = "single" if price_single else "dual" if (price_long or price_short) else "none"
+
+    # D > 0 surplus (long), D < 0 deficit (short); DDD v3r4 17.1.H, and
+    # cross-checked live against aFRR direction and NRV-Saldo.
+    ivp = latest_point(imbalance_volume)
+    imbalance_state = None
+    if ivp:
+        imbalance_state = "surplus" if ivp[1] > 0 else "deficit" if ivp[1] < 0 else "balanced"
+    # Preliminary extension of the A86 sum from netztransparenz: per area
+    # from RZ-Saldo (needs A86 per control area), else from NRV-Saldo.
+    imbalance_nowcast_series: dict[datetime, float] = {}
+    if NTP_IMBALANCE_NOWCAST and ntp_data:
+        rz = ntp_data.get("rz") if a86_scope == "German control areas" else None
+        nowcast = imbalance_nowcast(per_area, rz or {}, imbalance_volume, ntp_data.get("nrv") or {})
+        imbalance_nowcast_series = {t: v for t, v in nowcast.items() if t < end}
+    imbalance_combined = {**imbalance_volume, **imbalance_nowcast_series}
+    combined_last = latest_point(imbalance_combined)
+    imbalance_1h = trailing_mean(imbalance_combined, combined_last[0]) if combined_last else None
+    # reBAP: A85 is the TSOs' AEP-Schätzer republished by ENTSO-E, at
+    # times an hour late. MTUs after the last A85 value come straight from
+    # netztransparenz (same figure, same status: an estimate).
+    price_ntp: dict[datetime, float] = {}
+    if ntp_data and ntp_data.get("aep") and price_mode in ("single", "none"):
+        last_price = max(price_single) if price_single else None
+        price_ntp = {t: v for t, v in ntp_data["aep"].items() if t < end and (last_price is None or t > last_price)}
+        if price_ntp:
+            price_single = {**price_single, **price_ntp}
+            price_mode = "single"
+    price_series_for_status = price_single or price_short or price_long
+    price_point = latest_point(price_series_for_status)
+    # Same-day reBAP/imbalance values are operational estimates; the settled
+    # reBAP follows days to weeks later as quality-assured data
+    # (netztransparenz.de). Only an explicit docStatus A02 counts as final.
+    price_status = "preliminary" if price_point and price_point[0] in price_ntp else publication_status(price_rows, price_point[0] if price_point else None)
+    volume_status = publication_status(volume_rows, ivp[0] if ivp else None)
+
+    # Germany-wide activation from ENTSO-E needs all four LFAs. When one is
+    # missing, expose the sum of the publishing areas explicitly labelled
+    # as partial instead of showing nothing at all.
+    def partial_family(fam: dict[str, Any]) -> dict[str, Any]:
+        have = [a for a in BALANCING_AREAS if fam["areas"].get(a, {}).get("net")]
+        missing = [a for a in BALANCING_AREAS if a not in have]
+        net = add_series_complete(*(fam["areas"][a]["net"] for a in have)) if have else {}
+        return {"net": net, "areas": have, "missing": missing}
+    afrr_partial, mfrr_partial = partial_family(afrr), partial_family(mfrr)
+
+    # Optional: complete German block data from netztransparenz.de.
+    nrv = ntp_data["nrv"] if ntp_data else {}
+    ntp_afrr_net = subtract_series(ntp_data["afrr_up"], ntp_data["afrr_down"]) if ntp_data else {}
+    ntp_mfrr_net = subtract_series(ntp_data["mfrr_up"], ntp_data["mfrr_down"]) if ntp_data else {}
+    nrvp = latest_point(nrv)
+
+    # "System now": A86 x 4 and -NRV-Saldo are the same quantity in MW
+    # (live r = -0.993..-0.999 at lag 0), but netztransparenz publishes
+    # ~10 min after the MTU while the A86 German sum waits for the slowest
+    # TSO (~25-40 min). The headline therefore uses whichever is newer;
+    # on a tie A86 (the balance by definition) wins.
+    now_candidates = []
+    if ivp:
+        now_candidates.append((ivp[0], 1, ivp[1] * 4, "A86 (ENTSO-E)"))
+    if nrvp:
+        now_candidates.append((nrvp[0], 0, -nrvp[1], "NRV-Saldo (netztransparenz.de)"))
+    system_now = max(now_candidates) if now_candidates else None
+    if system_now and system_now[1] == 0:
+        system_now_series = {t: -v for t, v in nrv.items()}
+    else:
+        system_now_series = {t: v * 4 for t, v in imbalance_volume.items()}
+
+    def latest_val(ss: dict[datetime, float]) -> float | None:
+        pp = latest_point(ss); return round(pp[1], 3) if pp else None
+    def doc_state(rows: list[dict[str, Any]], statuses: dict[str, str], scope: str) -> str:
+        if scope.endswith("(partial)"): return "partial"
+        if rows: return "ok"
+        if any(v == "error" for v in statuses.values()): return "error"
+        return "no_data"
+
+    freshness_candidates = [latest_point(activation_net), latest_point(afrr_net), latest_point(mfrr_net), latest_point(imbalance_volume), latest_point(price_single), latest_point(price_long), latest_point(price_short), nrvp]
+    fresh = [p for p in freshness_candidates if p]
+    freshest = max(fresh, key=lambda p:p[0]) if fresh else None
+    activation_state = "ok" if activation_net else "partial" if (afrr_net or mfrr_net or afrr_partial["net"]) else "partial" if "partial" in (afrr_state, mfrr_state) else "error" if "error" in (afrr_state, mfrr_state) else "no_data"
+    de_afrr = ntp_afrr_net or afrr_net
+    de_mfrr = ntp_mfrr_net or mfrr_net
+    activation_source = "netztransparenz.de (German block, all 4 TSOs)" if ntp_afrr_net else "ENTSO-E A24 (all 4 LFAs)" if afrr_net else "ENTSO-E A24 partial" if afrr_partial["net"] else None
+
+    sources = {
+        "12.3.E": {"state": activation_state, "label": "ENTSO-E activated balancing energy", "scope": "4 German LFA/SCA · A67/A68 aFRR · A60/A61 mFRR"},
+        "A85": {"state": doc_state(price_rows_raw, a85_status, a85_scope), "label": "Imbalance price (reBAP)", "scope": a85_scope},
+        "A86": {"state": doc_state(volume_rows_raw, a86_status, a86_scope), "label": "Total imbalance volume", "scope": a86_scope,
+                **({"ignored": a86_ignored} if a86_ignored else {})},
+    }
+    if ntp_data is not None:
+        st = ntp_data["status"]
+        state = "ok" if all(v == "ok" for v in st.values()) else "partial" if any(v == "ok" for v in st.values()) else "error"
+        sources["NTP"] = {"state": state, "label": "netztransparenz.de NRV-Saldo + aFRR/mFRR", "scope": "German control block", "detail": st, "diag": ntp_data.get("diag", {}),
+                          "rz_saldo": ntp_data.get("rz_status", "not_requested"), "aep_schaetzer": ntp_data.get("aep_status", "no_data")}
+    else:
+        sources["NTP"] = {"state": "not_configured", "label": "netztransparenz.de", "scope": "set NTP_CLIENT_ID / NTP_CLIENT_SECRET"}
+
+    return {
+        "date": d.isoformat(), "updated": datetime.now(BERLIN).isoformat(),
+        "series": {
+            "aFRR activated up": as_points(afrr_up), "aFRR activated down": as_points(afrr_down), "aFRR net": as_points(afrr_net),
+            "mFRR activated up": as_points(mfrr_up), "mFRR activated down": as_points(mfrr_down), "mFRR net": as_points(mfrr_net),
+            "aFRR net partial": as_points(afrr_partial["net"]), "mFRR net partial": as_points(mfrr_partial["net"]),
+            "Net activation": as_points(activation_net), "Net imbalance volume": as_points(imbalance_volume),
+            "Net imbalance volume nowcast": as_points(imbalance_nowcast_series),
+            "Imbalance price": as_points(price_single), "Imbalance price long": as_points(price_long), "Imbalance price short": as_points(price_short),
+            "NRV-Saldo": as_points(nrv), "aFRR net DE": as_points(de_afrr), "mFRR net DE": as_points(de_mfrr),
+        },
+        "kpi": {
+            "imbalance_volume_mwh": round(ivp[1], 3) if ivp else None, "imbalance_state": imbalance_state,
+            "imbalance_avg_mw": round(ivp[1] * 4, 1) if ivp else None,
+            "imbalance_1h_avg_mw": round(imbalance_1h * 4, 1) if imbalance_1h is not None else None,
+            "imbalance_1h_as_of": combined_last[0].isoformat() if combined_last else None,
+            "imbalance_nowcast_points": len(imbalance_nowcast_series),
+            "imbalance_nowcast_through": latest_timestamp(imbalance_nowcast_series),
+            "imbalance_status": volume_status, "price_status": price_status,
+            "system_now_mw": round(system_now[2], 1) if system_now else None,
+            "system_now_state": (("surplus" if system_now[2] > 0 else "deficit" if system_now[2] < 0 else "balanced") if system_now else None),
+            "system_now_as_of": system_now[0].isoformat() if system_now else None,
+            "system_now_source": system_now[3] if system_now else None,
+            "system_now_changes": change_windows(system_now_series) if system_now else {"d15_mw": None, "d30_mw": None, "d60_mw": None},
+            "as_of": ivp[0].isoformat() if ivp else None, "basis": "A86 total imbalance volume",
+            "changes": change_windows(imbalance_volume),
+            "net_activation_mw": latest_val(activation_net), "afrr_net_mw": latest_val(afrr_net), "mfrr_net_mw": latest_val(mfrr_net),
+            "afrr_de_mw": latest_val(de_afrr), "mfrr_de_mw": latest_val(de_mfrr), "activation_source": activation_source,
+            "afrr_partial_mw": latest_val(afrr_partial["net"]), "afrr_partial_areas": afrr_partial["areas"], "afrr_missing_areas": afrr_partial["missing"],
+            "mfrr_partial_mw": latest_val(mfrr_partial["net"]), "mfrr_missing_areas": mfrr_partial["missing"],
+            "nrv_saldo_mw": round(nrvp[1], 1) if nrvp else None, "nrv_as_of": nrvp[0].isoformat() if nrvp else None,
+            "nrv_state": ("deficit" if nrvp[1] > 0 else "surplus" if nrvp[1] < 0 else "balanced") if nrvp else None,
+            "price_mode": price_mode,
+            "price_ntp_points": len(price_ntp),
+            "price_source": "AEP-Schätzer (netztransparenz.de)" if price_point and price_point[0] in price_ntp else "A85 (ENTSO-E)" if price_point else None,
+            "imbalance_price_eur_mwh": latest_val(price_single),
+            "imbalance_price_long_eur_mwh": latest_val(price_long), "imbalance_price_short_eur_mwh": latest_val(price_short),
+            "price_as_of": latest_timestamp(price_single or price_short or price_long),
+            "day_avg_price_eur_mwh": round(statistics.mean(price_single.values()), 2) if price_single else None,
+            "day_max_price_eur_mwh": round(max(price_single.values()), 2) if price_single else None,
+            "day_min_price_eur_mwh": round(min(price_single.values()), 2) if price_single else None,
+        },
+        "freshness": {
+            "latest_through": freshest[0].isoformat() if freshest else None,
+            "activation_through": latest_timestamp(de_afrr or afrr_partial["net"]),
+            "volume_through": latest_timestamp(imbalance_volume),
+            "price_through": latest_timestamp(price_single or price_short or price_long),
+            "nrv_through": latest_timestamp(nrv),
+        },
+        "sources": sources,
+        "activation_sources": {"aFRR": afrr["sources"], "mFRR": mfrr["sources"]},
+        "activation_areas": {family: {area: {"state": v["state"], "selected_processes": v["selected_processes"],
+            "up": as_points(v["up"]), "down": as_points(v["down"]), "net": as_points(v["net"])}
+            for area, v in data["areas"].items()} for family, data in (("aFRR", afrr), ("mFRR", mfrr))},
+        "note": "Imbalance: A86 businessType A19 (total imbalance volume D), MWh per 15 min; flowDirection A01 = surplus (+, long), A02 = deficit (-, short), A03 = balanced (0); unknown codes are dropped and listed under sources.A86.ignored. reBAP: A85; same-day values are preliminary (identical to the TSOs' AEP-Schaetzer on netztransparenz.de, checked 24.09.2026), final only if docStatus = A02. Germany-wide aFRR/mFRR comes from netztransparenz.de when configured; ENTSO-E A24 lacks Amprion, so its sum is shown only as an explicitly partial figure.",
+    }
 
 BACKGROUND_REFRESH = os.getenv("BACKGROUND_REFRESH", "1").strip().lower() not in ("0", "false", "no", "off")
 
@@ -1897,26 +1983,36 @@ BACKGROUND_REFRESH = os.getenv("BACKGROUND_REFRESH", "1").strip().lower() not in
 class BackgroundRefresher:
     """Keeps today's panels warm so visitors never trigger the upstream fan-out.
 
-    One daemon thread runs the jobs strictly one after another (each job still
-    fans out its HTTP calls): on 0.1 CPU a full cycle costs roughly 1.6 s of
-    CPU, so sequential jobs keep request latency flat. Intervals follow the
-    publication rhythm: balancing/netztransparenz appear per quarter-hour
-    10-40 min after the MTU, actuals and flows up to H+1, outage notices are
-    event-driven. A failed job keeps the previous value (served stale for up
-    to STALE_MAX_SECONDS) and is retried at its next slot.
+    Three daemon threads ("lanes") each run their jobs one after another (each
+    job still fans out its HTTP calls). The waiting is network time, not CPU:
+    measured 30.11.2026, a full cycle took 4-6 min of ENTSO-E answers but under
+    1 s of CPU. With one lane, the minute-fresh netztransparenz data queued
+    behind 66 border calls; sharing a lane with renewables and load, it still
+    waited up to a minute for slow ENTSO-E answers. So netztransparenz (5
+    small calls, every minute) has a lane of its own, renewables and load (6
+    ENTSO-E calls, every 2 min) the second, the big ENTSO-E fan-outs
+    (balancing documents, borders, outages) the third. A failed job keeps the
+    previous value (served stale for up to STALE_MAX_SECONDS) and is retried
+    at its next slot.
     """
 
+    # (job, interval s); order within a lane is the run order.
     SCHEDULE: tuple[tuple[str, int], ...] = (
+        ("balancing_ntp", int(os.getenv("REFRESH_BALANCING_NTP_SECONDS", "60"))),
+        ("renewables", int(os.getenv("REFRESH_RENEWABLES_SECONDS", "120"))),
+        ("load", int(os.getenv("REFRESH_LOAD_SECONDS", "120"))),  # after renewables: uses them
         ("balancing", int(os.getenv("REFRESH_BALANCING_SECONDS", "180"))),
-        ("renewables", int(os.getenv("REFRESH_RENEWABLES_SECONDS", "300"))),
-        ("load", int(os.getenv("REFRESH_LOAD_SECONDS", "300"))),  # after renewables: uses them
         ("borders", int(os.getenv("REFRESH_BORDERS_SECONDS", "300"))),
         ("outages", int(os.getenv("REFRESH_OUTAGES_SECONDS", "900"))),
     )
-    TICK_SECONDS = 15
+    LANES: dict[str, tuple[str, ...]] = {"ntp": ("balancing_ntp",), "fast": ("renewables", "load"),
+                                         "slow": ("balancing", "borders", "outages")}
+    # Jobs that rebuild another job's panel.
+    PANEL_OF = {"balancing_ntp": "balancing"}
+    TICK_SECONDS = 5
 
     def __init__(self) -> None:
-        self._thread: threading.Thread | None = None
+        self._threads: list[threading.Thread] = []
         self._stop = threading.Event()
         self._last_attempt: dict[str, float] = {}
         self.last_ok: dict[str, str] = {}
@@ -1924,20 +2020,22 @@ class BackgroundRefresher:
 
     @property
     def running(self) -> bool:
-        return self._thread is not None and self._thread.is_alive()
+        return any(t.is_alive() for t in self._threads)
 
     def jobs(self) -> dict[str, Any]:
         return {
-            "balancing": lambda: fetch_balancing(None, True),
+            "balancing_ntp": lambda: refresh_balancing(full=False),
+            "balancing": lambda: refresh_balancing(full=True),
             "renewables": lambda: fetch_renewables(None, True),
             "load": lambda: fetch_load(None, True),
             "borders": lambda: fetch_borders(None, DEFAULT_NEIGHBORS, True),
             "outages": lambda: fetch_outages(None, True),
         }
 
-    @staticmethod
-    def key_of(name: str, d: Date) -> str:
-        return cache_key(name, d, DEFAULT_NEIGHBORS if name == "borders" else None)
+    @classmethod
+    def key_of(cls, name: str, d: Date) -> str:
+        panel = cls.PANEL_OF.get(name, name)
+        return cache_key(panel, d, DEFAULT_NEIGHBORS if panel == "borders" else None)
 
     @classmethod
     def keys_for(cls, d: Date) -> set[str]:
@@ -1953,8 +2051,9 @@ class BackgroundRefresher:
         after = CACHE.get_stale(key, STALE_MAX_SECONDS)
         if before is None or after is None or after is before:
             return
-        old_q = panel_quality(name, before)["state"]
-        new_q = panel_quality(name, after)["state"]
+        panel = self.PANEL_OF.get(name, name)
+        old_q = panel_quality(panel, before)["state"]
+        new_q = panel_quality(panel, after)["state"]
         if self.QUALITY_RANK[new_q] < self.QUALITY_RANK[old_q]:
             CACHE.set(key, before, 60, stored=before_stored)
             self.last_error[name] = f"kept previous {old_q} result; new result was {new_q}"
@@ -1963,11 +2062,13 @@ class BackgroundRefresher:
     def manages(self, key: str) -> bool:
         return self.running and key in self.keys_for(datetime.now(BERLIN).date())
 
-    def run_once(self, now: float | None = None) -> list[str]:
-        """Run every job whose interval has elapsed; returns the names run."""
+    def run_once(self, now: float | None = None, lane: str | None = None) -> list[str]:
+        """Run every job (of one lane, or all) whose interval has elapsed; returns the names run."""
         now = time.monotonic() if now is None else now
         jobs, ran = self.jobs(), []
         for name, every in self.SCHEDULE:
+            if lane is not None and name not in self.LANES[lane]:
+                continue
             if self._stop.is_set():
                 break
             last = self._last_attempt.get(name)
@@ -1989,24 +2090,26 @@ class BackgroundRefresher:
             ran.append(name)
         return ran
 
-    def _loop(self) -> None:
-        LOG.info("background refresher started: %s", dict(self.SCHEDULE))
+    def _loop(self, lane: str) -> None:
+        LOG.info("background refresher lane %s started: %s", lane, {n: e for n, e in self.SCHEDULE if n in self.LANES[lane]})
         while not self._stop.is_set():
-            self.run_once()
+            self.run_once(lane=lane)
             self._stop.wait(self.TICK_SECONDS)
 
     def start(self) -> None:
         if self.running:
             return
         self._stop.clear()
-        self._thread = threading.Thread(target=self._loop, name="background-refresher", daemon=True)
-        self._thread.start()
+        self._threads = [threading.Thread(target=self._loop, args=(lane,), name=f"refresher-{lane}", daemon=True)
+                         for lane in self.LANES]
+        for t in self._threads:
+            t.start()
 
     def stop(self) -> None:
         self._stop.set()
-        if self._thread is not None:
-            self._thread.join(timeout=10)
-        self._thread = None
+        for t in self._threads:
+            t.join(timeout=10)
+        self._threads = []
 
 
 REFRESHER = BackgroundRefresher()
@@ -2102,7 +2205,8 @@ def health():
     return {"ok": True, "version": VERSION, "configured": bool(API_KEY), "auth_enabled": AUTH_ENABLED, "public_ok": PUBLIC_OK,
             "netztransparenz": ntp.configured(), "time": datetime.now(BERLIN).isoformat(),
             "background_refresh": REFRESHER.running, "refreshed": REFRESHER.last_ok,
-            "refresh_errors": REFRESHER.last_error}
+            "refresh_errors": REFRESHER.last_error,
+            "refresh_lanes": {lane: {n: e for n, e in REFRESHER.SCHEDULE if n in jobs} for lane, jobs in REFRESHER.LANES.items()}}
 
 
 @app.get("/api/freshness")

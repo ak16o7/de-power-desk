@@ -19,6 +19,16 @@ Demo Website: https://de-power-desk.onrender.com/
 
 Die Markierung „bullish/bearish“ ist eine einfache Desk-Heuristik: EE-Abweichung ab ±300 MW, Residuallast ab ±500 MW, Kraftwerks-Δ ab ±300 MW. Sie ist keine Handelsempfehlung.
 
+## v5.8.7: Drei Aktualisierungs-Spuren statt einer Schlange
+
+Gemessen am 30.11.2026 abends: Ein kompletter Durchlauf aller Panels dauerte 4–6 Minuten, fast nur Warten auf ENTSO-E (Systembilanz 70–100 s, Grenzflüsse 86–108 s, EE bis 108 s), aber unter 1 s Rechenzeit. Weil alles nacheinander lief, kam die Systembilanz statt alle 3 nur alle 5,4 Minuten, und die fünf kleinen netztransparenz-Abfragen (NRV-Saldo, aFRR/mFRR, AEP-Schätzer) warteten jedes Mal auf 34 ENTSO-E-Abfragen.
+
+- **Drei Spuren, je ein Thread:** netztransparenz allein (jede Minute), EE und Last (alle 2 Minuten, 6 ENTSO-E-Abfragen), die großen ENTSO-E-Abrufe (Systembilanz-Dokumente alle 3, Grenzflüsse alle 5, Kraftwerke alle 15 Minuten). Eine langsame ENTSO-E-Antwort hält keine andere Spur mehr auf.
+- **Systembilanz in zwei Teilen:** Der ENTSO-E-Teil und der netztransparenz-Teil werden getrennt abgerufen und gespeichert; das Panel entsteht aus dem jeweils neuesten Stand beider. Der Minuten-Abruf baut es nur neu, wenn netztransparenz neue Werte hat. Kein Teil kann den anderen auf einen älteren Stand zurücksetzen.
+- **Ergebnis (lokal, 30.11. 22:56–23:06):** netztransparenz alle 63 s, EE und Last alle ~2 min, Systembilanz-Dokumente alle 3–3,5 min; neue NRV-Werte standen spätestens gut eine Minute nach ihrer Veröffentlichung im Panel. Rechenzeit ~4 s in knapp 10 min (inkl. Start), Speicher ~125 MB.
+- **Last:** ENTSO-E rund 30 Abfragen pro Minute (Limit im Desk 300, ENTSO-E sperrt ab 400), netztransparenz 5 pro Minute (erlaubt sind 2 pro Sekunde und IP).
+- **Variablen:** `REFRESH_BALANCING_NTP_SECONDS` (60, neu), `REFRESH_RENEWABLES_SECONDS` / `REFRESH_LOAD_SECONDS` (120, vorher 300), `REFRESH_BALANCING_SECONDS` (180), `REFRESH_BORDERS_SECONDS` (300), `REFRESH_OUTAGES_SECONDS` (900). `/health` zeigt die Spuren unter `refresh_lanes`.
+
 ## v5.8.6: Kraftwerksverfügbarkeit nutzt die ganze Breite
 
 - Die Zeitachse ist fest auf den Tag gesetzt. Vorher verlängerte Plotly sie, bis die Zonen-Schilder ins Diagramm passten; auf dem Handy reichte sie bis in den nächsten Vormittag und der Tag belegte nur zwei Drittel der Breite. Die Schilder stehen jetzt im rechten Rand.
