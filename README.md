@@ -19,6 +19,10 @@ Demo Website: https://de-power-desk.onrender.com/
 
 Die Markierung „bullish/bearish“ ist eine einfache Desk-Heuristik: EE-Abweichung ab ±300 MW, Residuallast ab ±500 MW, Kraftwerks-Δ ab ±300 MW. Sie ist keine Handelsempfehlung.
 
+## v5.8.6: Kraftwerksverfügbarkeit nutzt die ganze Breite
+
+- Die Zeitachse ist fest auf den Tag gesetzt. Vorher verlängerte Plotly sie, bis die Zonen-Schilder ins Diagramm passten; auf dem Handy reichte sie bis in den nächsten Vormittag und der Tag belegte nur zwei Drittel der Breite. Die Schilder stehen jetzt im rechten Rand.
+
 ## v5.8.5: Eigene Hover-Box
 
 - **Box:** Die Hover-Box zeichnet das Dashboard jetzt selbst statt Plotly. Jede Zeile hat dasselbe Linien- oder Balkensymbol wie die Legende, mit Farbe und Strichart (Ist durchgezogen, Day-Ahead gestrichelt); die Werte stehen rechtsbündig. Vorher waren die Symbole dünne Schriftzeichen, auf manchen Systemen kaum farbig.
