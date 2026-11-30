@@ -19,6 +19,13 @@ Demo Website: https://de-power-desk.onrender.com/
 
 Die Markierung „bullish/bearish“ ist eine einfache Desk-Heuristik: EE-Abweichung ab ±300 MW, Residuallast ab ±500 MW, Kraftwerks-Δ ab ±300 MW. Sie ist keine Handelsempfehlung.
 
+## v5.8.2: Jede Viertelstunde steht auf ihrem Platz
+
+- **Balken:** Die Abweichungsbalken füllen ihre Viertelstunde (t bis t+15), bündig mit den Treppenlinien darüber. Vorher stellte Plotly „über“ und „unter Prognose“ nebeneinander: Der Balken „über Prognose“ für 14:00 stand auf 13:53–14:00, also im Feld von 13:45.
+- **Tooltip:** Er zeigt immer die Viertelstunde unter der Maus, auch auf der rechten Hälfte einer Stufe; vorher sprang er dort schon auf die nächste. Die Hover-Linie steht in der Mitte der Viertelstunde.
+- **Achse:** Die letzte Viertelstunde ist ganz zu sehen, nicht mehr nur zur Hälfte.
+- **Kraftwerksverfügbarkeit:** Die Zonen-Schilder stehen hinter dem Ende der Linie, nicht mehr darauf.
+
 ## v5.8.1: Tooltips zeigen nur Werte der Viertelstunde
 
 - **Fehler:** Der gemeinsame Tooltip der Liniendiagramme nahm für jede Linie den nächstgelegenen Punkt im Umkreis von 20 Pixeln. Endete das Ist um 14:00, stand sein 14:00-Wert auch bei 14:15, 14:30 und 14:45 im Tooltip, auf dem Handy noch länger. Dasselbe galt für Lücken mitten in einer Reihe. Die Daten selbst waren korrekt.

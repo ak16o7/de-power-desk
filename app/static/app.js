@@ -171,13 +171,32 @@
   }
   // The tooltip is built here, not by Plotly. Unified hover lists, for every
   // trace, its point NEAREST to the cursor (within 20 px), so a series that
-  // ends at 14:00 showed its 14:00 value at 14:15, 14:30 and 14:45. One
-  // invisible companion trace per subplot (unified hover only lists traces of
-  // the hovered subplot) carries, for each MTU, the Berlin time and exactly
-  // the values of that MTU; the visible traces do not hover themselves. The
-  // companion reuses existing (x, y) pairs, so it never changes the autorange.
+  // ends at 14:00 showed its 14:00 value at 14:15, 14:30 and 14:45, and on the
+  // right half of a step the next MTU was shown. One invisible companion trace
+  // per subplot (unified hover only lists traces of the hovered subplot) has a
+  // point in the MIDDLE of every MTU [t, t+step), so the nearest point is the
+  // MTU under the cursor. It carries the Berlin time of t and the value each
+  // series holds during that MTU (an hourly value in all four of its MTUs);
+  // a series without a value there has no row. The visible traces do not
+  // hover themselves. The companion stays inside the drawn x extent.
   // Points a step line adds only for drawing (see stepped()); never in a tooltip or the x range.
   const drawOnly = (t) => new Set(t.meta?.drawOnly || []);
+  // Resolution of a series: its smallest spacing (15 min if it has one point).
+  function stepOf(ms) {
+    let step = Infinity;
+    for (let i = 1; i < ms.length; i++) if (ms[i] - ms[i - 1] > 0) step = Math.min(step, ms[i] - ms[i - 1]);
+    return Number.isFinite(step) ? step : 900e3;
+  }
+  // Real points of a trace as {ms, i}, sorted, and its step.
+  function realPoints(t) {
+    const skip = drawOnly(t), pts = [];
+    (t.x || []).forEach((x, i) => {
+      if (skip.has(i) || t.y?.[i] === null || t.y?.[i] === undefined) return;
+      pts.push({ ms: Date.parse(`${x}Z`), i });
+    });
+    pts.sort((a, b) => a.ms - b.ms);
+    return { pts, step: t.meta?.step || stepOf(pts.map((p) => p.ms)) };
+  }
   const decimalsOf = (tpl) => Number(((tpl || '').match(/\.(\d+)f/) || [0, 0])[1]);
   function hoverValue(t, i) {
     const tpl = t.hovertemplate || '';
@@ -186,27 +205,44 @@
     const unit = (tpl.match(/%\{y[^}]*\}(.*)$/) || [0, ''])[1];
     return `${Number(t.y[i]).toLocaleString(LOCALE(), { minimumFractionDigits: dec, maximumFractionDigits: dec })}${unit}`;
   }
+  // The point of a series whose MTU [ms, ms+step) contains `a`, or null.
+  function pointAt({ pts, step }, a) {
+    let lo = 0, hi = pts.length - 1, hit = null;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (pts[mid].ms <= a) { hit = pts[mid]; lo = mid + 1; } else hi = mid - 1;
+    }
+    return hit && a < hit.ms + step ? hit : null;
+  }
   function withBerlinTime(traces) {
     const byAxis = {};
     traces.forEach((t) => {
-      const axis = (byAxis[t.yaxis || 'y'] ||= { pts: new Map(), rows: new Map() });
-      const shown = t.visible !== false && t.visible !== 'legendonly' && t.name;
-      const color = t.line?.color || (typeof t.marker?.color === 'string' ? t.marker.color : '') || cssVar('--text-2');
-      const skip = drawOnly(t);
-      for (let i = 0; i < (t.x || []).length; i++) {
-        const xv = t.x[i], yv = t.y?.[i];
-        if (skip.has(i) || yv === null || yv === undefined) continue;
-        if (!axis.pts.has(xv)) axis.pts.set(xv, yv);
-        if (!shown) continue;
-        const rows = axis.rows.get(xv) || [];
-        rows.push(`<span style="color:${color}">━</span> ${esc(t.name)}: ${esc(hoverValue(t, i))}`);
-        axis.rows.set(xv, rows);
-      }
+      const r = realPoints(t);
+      if (!r.pts.length) return;
+      const axis = (byAxis[t.yaxis || 'y'] ||= { series: [], fine: Infinity });
+      axis.fine = Math.min(axis.fine, r.step);
+      axis.series.push(Object.assign(r, { t,
+        shown: t.visible !== false && t.visible !== 'legendonly' && !!t.name,
+        color: t.line?.color || (typeof t.marker?.color === 'string' ? t.marker.color : '') || cssVar('--text-2') }));
     });
-    const helpers = Object.entries(byAxis).filter(([, a]) => a.pts.size).map(([axis, a]) => {
-      const x = [...a.pts.keys()].sort();
-      return { type: 'scatter', mode: 'markers', x, y: x.map((xv) => a.pts.get(xv)), yaxis: axis, name: '', showlegend: false,
-        customdata: x.map((xv) => [`<b>${berlinLabel(xv)}</b>`, ...(a.rows.get(xv) || [])].join('<br>')),
+    const helpers = Object.entries(byAxis).map(([axis, a]) => {
+      // Every MTU some series covers, at the finest resolution on this subplot.
+      const starts = new Set();
+      a.series.forEach((r) => r.pts.forEach((p) => { for (let m = p.ms; m < p.ms + r.step; m += a.fine) starts.add(m); }));
+      const grid = [...starts].sort((u, v) => u - v);
+      const x = [], y = [], customdata = [];
+      grid.forEach((m) => {
+        const rows = [`<b>${berlinLabel(utcX(m))}</b>`];
+        let yv = null;
+        a.series.forEach((r) => {
+          const p = pointAt(r, m);
+          if (!p) return;
+          if (yv === null) yv = r.t.y[p.i];
+          if (r.shown) rows.push(`<span style="color:${r.color}">━</span> ${esc(r.t.name)}: ${esc(hoverValue(r.t, p.i))}`);
+        });
+        x.push(utcX(m + a.fine / 2)); y.push(yv); customdata.push(rows.join('<br>'));
+      });
+      return { type: 'scatter', mode: 'markers', x, y, customdata, yaxis: axis, name: '', showlegend: false,
         marker: { opacity: 0, size: 1 }, hovertemplate: '%{customdata}<extra></extra>' };
     });
     // Plotly ignores hoverinfo when a hovertemplate is set, so drop the template (hoverValue has read it).
@@ -266,13 +302,12 @@
   // closed with a point at the end of its last MTU and, before a missing MTU,
   // broken with a null. The step is the series' own resolution (smallest
   // spacing), so hourly series stay whole. Those added points are listed in
-  // meta.drawOnly: drawing only, never in a tooltip or the x range.
+  // meta.drawOnly: drawing only, never in a tooltip or the x range; the step
+  // is kept in meta.step.
   function stepped(pts) {
     const real = (pts || []).filter((p) => p.v !== null && p.v !== undefined);
     const t = real.map((p) => Date.parse(p.t));
-    let step = Infinity;
-    for (let i = 1; i < t.length; i++) if (t[i] - t[i - 1] > 0) step = Math.min(step, t[i] - t[i - 1]);
-    if (!Number.isFinite(step)) step = 900e3;
+    const step = stepOf(t);
     const x = [], y = [], added = [];
     const add = (ms, v) => { added.push(x.length); x.push(utcX(ms)); y.push(v); };
     real.forEach((p, i) => {
@@ -280,7 +315,7 @@
       x.push(utcX(p.t)); y.push(p.v);
     });
     if (real.length) add(t[t.length - 1] + step, real[real.length - 1].v);
-    return { x, y, meta: { drawOnly: added } };
+    return { x, y, meta: { drawOnly: added, step } };
   }
   const line = (pts, name, color, dash = 'solid', yaxis = 'y', extra = {}) => Object.assign({
     type: 'scatter', mode: 'lines', ...stepped(pts), name, yaxis,
@@ -296,8 +331,14 @@
     const p = (pts || []).map((q) => ({ t: q.t, v: q.v > 0 ? q.v : null }));
     const n = (pts || []).map((q) => ({ t: q.t, v: q.v < 0 ? q.v : null }));
     const isPre = (q) => !!prelim && prelim.has(q.t);
+    // A bar fills its own MTU [t, t+step) like the step lines above it. By
+    // default Plotly centres a bar on t and, with two traces, puts them side
+    // by side, so "above" bars sat in the previous MTU. An MTU has only one
+    // of the two (the other is null), so both share the same slot.
+    const step = stepOf((pts || []).filter((q) => isNum(q.v)).map((q) => Date.parse(q.t)));
     const trace = (arr, color, label) => ({
       type: 'bar', x: xs(arr), y: ys(arr), name: label, yaxis,
+      offset: step * 0.075, width: step * 0.85, meta: { step },
       // Pre-formatted (de-DE, explicit sign): Plotly's '%{y:+,.0f}' is not applied in unified hover and printed raw values like '-58.431'.
       customdata: arr.map((q) => `${sgn(q.v)} ${unit}${isPre(q) ? ` · ${tr('prelim')}` : ''}`),
       hovertemplate: '%{customdata}',
@@ -337,15 +378,17 @@
   const NARROW_PX = 560;
   const isNarrow = (el) => (el.clientWidth || 800) < NARROW_PX;
   // Common x range of one panel's charts (bars are centred on the MTU start).
+  // From the start of the first MTU to the end of the last one, so the last
+  // step and the last bar are shown whole.
   function xRange(...lists) {
     let lo = Infinity, hi = -Infinity;
-    lists.flat().forEach((t) => { const skip = drawOnly(t); (t.x || []).forEach((x, i) => {
-      if (skip.has(i) || t.y?.[i] === null || t.y?.[i] === undefined) return;
-      const v = Date.parse(`${x}Z`);
-      if (v < lo) lo = v;
-      if (v > hi) hi = v;
-    }); });
-    return Number.isFinite(lo) ? [utcX(lo - 450e3), utcX(hi + 450e3)] : null;
+    lists.flat().forEach((t) => {
+      const { pts, step } = realPoints(t);
+      if (!pts.length) return;
+      lo = Math.min(lo, pts[0].ms);
+      hi = Math.max(hi, pts.at(-1).ms + step);
+    });
+    return Number.isFinite(lo) ? [utcX(lo), utcX(hi)] : null;
   }
   // Drag to zoom the time axis; the charts of one panel follow each other,
   // double-click resets. The zoom is kept in state, so refreshes keep it.
@@ -541,14 +584,16 @@
     const zoneColors = { DE_LU: cssVar('--s1'), FR: cssVar('--s2'), NL: cssVar('--s3'), BE: cssVar('--s4') };
     const outTraces = OUT_ZONES.map((zn) => line(d.series?.[zn], ZONE_NAMES[zn], zoneColors[zn]));
     const hiddenZones = state.hidden.chOut || new Set();
+    // Labels start where the line ends: after the step of its last MTU.
     const ends = OUT_ZONES.filter((zn) => !hiddenZones.has(ZONE_NAMES[zn]))
-      .map((zn) => ({ zn, p: (d.series?.[zn] || []).at(-1) })).filter((e) => e.p && isNum(e.p.v));
+      .map((zn) => ({ zn, p: (d.series?.[zn] || []).at(-1), step: outTraces[OUT_ZONES.indexOf(zn)].meta.step }))
+      .filter((e) => e.p && isNum(e.p.v));
     const top = Math.max(1, ...ends.map((e) => e.p.v));
     const minGap = top * 0.09;  // keep end labels apart when zones sit close (e.g. NL/BE)
     const placed = ends.sort((a, b) => a.p.v - b.p.v).map((e) => ({ ...e, y: e.p.v }));
     placed.forEach((e, i) => { if (i && e.y - placed[i - 1].y < minGap) e.y = placed[i - 1].y + minGap; });
     const labels = placed.map((e) => ({
-      x: utcX(e.p.t), y: e.y, xref: 'x', yref: 'y', xanchor: 'left', xshift: 6, showarrow: false,
+      x: utcX(Date.parse(e.p.t) + e.step), y: e.y, xref: 'x', yref: 'y', xanchor: 'left', xshift: 6, showarrow: false,
       text: `<span style="color:${zoneColors[e.zn]}">■</span> ${ZONE_NAMES[e.zn]}`, font: { size: 11, color: cssVar('--text-2') },
     }));
     head('chOut', tr('outTitle'), 'MW', OUT_ZONES.map((zn) => lk(ZONE_NAMES[zn], zoneColors[zn])));
@@ -641,7 +686,7 @@
     const shapes = [];
     if (nowcast.length) {
       // Preliminary quarter-hours: a quiet band behind the lighter bars.
-      const x0 = Date.parse(nowcast[0].t) - 450e3, x1 = Date.parse(nowcast.at(-1).t) + 450e3;
+      const x0 = Date.parse(nowcast[0].t), x1 = Date.parse(nowcast.at(-1).t) + bal[0].meta.step;
       shapes.push({ type: 'rect', layer: 'below', xref: 'x', yref: 'paper', x0: utcX(x0), x1: utcX(x1), y0: 0, y1: 1,
         fillcolor: cssVar('--line-soft'), opacity: 0.8, line: { width: 0 } });
     }
