@@ -58,6 +58,36 @@ Lesart und Grenzen:
 
 Tests: 28 neue in `tests/test_v59.py` (Schätzer, Sicherungen, beide Panels gegen ein nachgebautes ENTSO-E, Rückfall bei Fehlern).
 
+## v5.8.5: Eigene Hover-Box
+
+- **Box:** Die Hover-Box zeichnet das Dashboard jetzt selbst statt Plotly. Jede Zeile hat dasselbe Linien- oder Balkensymbol wie die Legende, mit Farbe und Strichart (Ist durchgezogen, Day-Ahead gestrichelt); die Werte stehen rechtsbündig. Vorher waren die Symbole dünne Schriftzeichen, auf manchen Systemen kaum farbig.
+- **Gekoppelter Hover:** Beim Wechsel in die nächste Viertelstunde verschwand die Box im Partner-Diagramm kurz und kam erst bei der nächsten Mausbewegung zurück. Plotly meldete beim Wechsel ein „Unhover“; das gibt es jetzt nicht mehr.
+
+## v5.8.4: Viertelstunde als Zeitraum, gekoppelter Hover, Werte am Handy
+
+- **Zeitraum statt Zeitpunkt:** Der Tooltip nennt die Lieferviertelstunde, z. B. „30.11., 13:00–13:15 MEZ“, wie ENTSO-E und EPEX.
+- **Markierung:** Die Viertelstunde unter der Maus ist als schmales Band hinterlegt, statt mit einer gestrichelten Linie markiert.
+- **Gekoppelt:** Diagramme eines Panels zeigen dieselbe Viertelstunde: Residuallast und Abweichung, Last und Abweichung, Systembilanz, reBAP und Regelenergie. Hat ein Diagramm dort keinen Wert, bleibt es leer.
+- **Handy (Touchscreen):** Keine schwebende Box mehr. Tippen oder seitlich wischen zeigt Zeitraum und Werte im Kopf des Diagramms an den Legendeneinträgen; senkrecht wischen scrollt die Seite. Die Plätze für die Werte sind immer reserviert, das Diagramm verrutscht nicht. Tippen außerhalb blendet die Werte aus. Zoomen per Ziehen gibt es am Handy dafür nicht mehr.
+
+## v5.8.3: Hover-Linie am Anfang der Viertelstunde
+
+- **Hover:** Linie und Box stehen wieder am Anfang der Viertelstunde, nicht in ihrer Mitte. Der Tooltip zeigt weiter die Viertelstunde unter der Maus, auf der ganzen Stufe.
+- **Keine Werte, kein Tooltip:** In Lücken und rechts vom letzten Wert erscheint kein Tooltip mehr; vorher sprang er auf den nächstgelegenen Wert, etwa den letzten Balken.
+
+## v5.8.2: Jede Viertelstunde steht auf ihrem Platz
+
+- **Balken:** Die Abweichungsbalken füllen ihre Viertelstunde (t bis t+15), bündig mit den Treppenlinien darüber. Vorher stellte Plotly „über“ und „unter Prognose“ nebeneinander: Der Balken „über Prognose“ für 14:00 stand auf 13:53–14:00, also im Feld von 13:45.
+- **Tooltip:** Er zeigt immer die Viertelstunde unter der Maus, auch auf der rechten Hälfte einer Stufe; vorher sprang er dort schon auf die nächste. Die Hover-Linie stand dafür in der Mitte der Viertelstunde (in 5.8.3 wieder am Anfang).
+- **Achse:** Die letzte Viertelstunde ist ganz zu sehen, nicht mehr nur zur Hälfte.
+- **Kraftwerksverfügbarkeit:** Die Zonen-Schilder stehen hinter dem Ende der Linie, nicht mehr darauf.
+
+## v5.8.1: Tooltips zeigen nur Werte der Viertelstunde
+
+- **Fehler:** Der gemeinsame Tooltip der Liniendiagramme nahm für jede Linie den nächstgelegenen Punkt im Umkreis von 20 Pixeln. Endete das Ist um 14:00, stand sein 14:00-Wert auch bei 14:15, 14:30 und 14:45 im Tooltip, auf dem Handy noch länger. Dasselbe galt für Lücken mitten in einer Reihe. Die Daten selbst waren korrekt.
+- **Jetzt:** Der Tooltip wird je Viertelstunde aus genau deren Werten gebaut; fehlt ein Wert, fehlt die Zeile. Betrifft alle Liniendiagramme.
+- **Zeichnung:** Jede Treppenlinie zeichnet auch die Stufe ihrer letzten Viertelstunde und bricht bei fehlenden Viertelstunden ab, statt den letzten Wert weiterzuziehen.
+
 ## Neu in v5.8
 
 - **Deutsch / Englisch.** Umschalter „EN“/„DE“ im Kopf: am Desktop rechts neben dem Design-Knopf, auf dem Handy in der Titelzeile (die Bedienzeile behält Platz für das Datum). Ohne gespeicherte Wahl entscheidet die Browsersprache (Deutsch → de, sonst en). Die Wahl wird im Browser gespeichert und vor dem ersten Zeichnen gesetzt – kein Aufblitzen der anderen Sprache.
@@ -185,3 +215,5 @@ python scripts/smoke_http.py --base-url https://de-power-desk.onrender.com --day
 - **Kraftwerke:** A80 und A77 für DE-LU, FR, NL, BE; die neueste Revision zählt, Stornierungen werden entfernt, pro Einheit gilt die größte Einschränkung. Die Veränderung über 24 h vergleicht beide Zeitpunkte mit dem heutigen Wissensstand. „Neu oder geändert“ richtet sich nach dem `createdDateTime` der Meldung.
 - **Regelenergie:** A86 = Bilanz D nach TR 17.1.H (DDD v3r4: D > 0 Überschuss, D < 0 Defizit), nur businessType A19; `flowDirection` A01 = Überschuss, A02 = Defizit, A03 = ausgeglichen. Das Vorzeichen wurde zusätzlich an Live-Daten vom 22.09.2026 geprüft (r = −0,65 mit dem Netto-aFRR-Abruf; negativ heißt kurz). reBAP am selben Tag ist vorläufig. Beim NRV-Saldo gilt die deutsche Konvention: positiv heißt Unterdeckung. Die Anbindung an netztransparenz.de folgt der offiziellen API-Dokumentation (v1.14) und erkennt die URL-Form selbst. `scripts/ntp_check.py` prüft den Zugang, siehe DEPLOY-RENDER.md.
 - Fehlende Daten werden nie als 0 dargestellt. Historische ENTSO-E-Daten können revidiert werden.
+
+Code: MIT. Daten: ENTSO-E Transparency Platform, netztransparenz.de; es gelten deren Nutzungsbedingungen. Keine Anlageberatung.

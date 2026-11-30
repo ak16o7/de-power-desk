@@ -157,7 +157,7 @@
   // Plotly ignores UTC offsets in date strings. Berlin wall-clock strings would
   // collide on the DST fall-back day (02:00–02:59 happens twice) and draw two
   // MTUs on top of each other. So x is plotted in UTC; tick labels and the
-  // hover time are rendered in Europe/Berlin (see timeTicks / withBerlinTime).
+  // hover time are rendered in Europe/Berlin (see timeTicks / mtuLabel).
   const utcX = (iso) => new Date(iso).toISOString().slice(0, 19);
   const xs = (pts) => (pts || []).map((p) => utcX(p.t));
   const ys = (pts) => (pts || []).map((p) => p.v);
@@ -169,6 +169,11 @@
     const d = new Date(`${x}Z`);
     // MEZ/MESZ (CET/CEST) suffix keeps the repeated hour on the DST fall-back day unambiguous.
     return d.toLocaleString(LOCALE(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Berlin', timeZoneName: 'short' });
+  };
+  // An MTU as its delivery interval, like ENTSO-E and EPEX write it: "30.11., 14:00–14:15 MEZ".
+  const mtuLabel = (ms, step) => {
+    const e = berlinParts(new Date(ms + step));
+    return berlinLabel(utcX(ms)).replace(/(\d{2}:\d{2})/, `$1–${e.hour}:${e.minute}`);
   };
   // Every full `stepH` hours of the selected Berlin delivery day, as UTC x values.
   function timeTicks(day, stepH) {
@@ -182,24 +187,75 @@
     }
     return { tickmode: 'array', tickvals: vals, ticktext: text };
   }
-  // Invisible companion traces (one per subplot, because unified hover only
-  // lists traces of the hovered subplot): first hover row = Berlin time.
-  // They reuse existing (x, y) pairs so they never change the autorange.
-  function withBerlinTime(traces) {
-    const byAxis = {};
+  // The hover is not Plotly's: its unified hover lists, for every trace, the
+  // point NEAREST to the cursor, so a series that ends at 14:00 showed its
+  // 14:00 value at 14:15, 14:30 and 14:45, and its swatches were glyphs. The
+  // charts keep a table of their MTUs [t, t+step) with the value each series
+  // holds there (an hourly value in all four of its MTUs; no value, no row),
+  // and the hover section below shows the MTU under the cursor from it.
+  // Points a step line adds only for drawing (see stepped()); never in a tooltip or the x range.
+  const drawOnly = (t) => new Set(t.meta?.drawOnly || []);
+  // Resolution of a series: its smallest spacing (15 min if it has one point).
+  function stepOf(ms) {
+    let step = Infinity;
+    for (let i = 1; i < ms.length; i++) if (ms[i] - ms[i - 1] > 0) step = Math.min(step, ms[i] - ms[i - 1]);
+    return Number.isFinite(step) ? step : 900e3;
+  }
+  // Real points of a trace as {ms, i}, sorted, and its step.
+  function realPoints(t) {
+    const skip = drawOnly(t), pts = [];
+    (t.x || []).forEach((x, i) => {
+      if (skip.has(i) || t.y?.[i] === null || t.y?.[i] === undefined) return;
+      pts.push({ ms: Date.parse(`${x}Z`), i });
+    });
+    pts.sort((a, b) => a.ms - b.ms);
+    return { pts, step: t.meta?.step || stepOf(pts.map((p) => p.ms)) };
+  }
+  const decimalsOf = (tpl) => Number(((tpl || '').match(/\.(\d+)f/) || [0, 0])[1]);
+  function hoverValue(t, i) {
+    const tpl = t.hovertemplate || '';
+    if (tpl.includes('%{customdata}')) return String(t.customdata?.[i] ?? '');
+    const dec = decimalsOf(tpl);
+    const unit = (tpl.match(/%\{y[^}]*\}(.*)$/) || [0, ''])[1];
+    return `${Number(t.y[i]).toLocaleString(LOCALE(), { minimumFractionDigits: dec, maximumFractionDigits: dec })}${unit}`;
+  }
+  // The point of a series whose MTU [ms, ms+step) contains `a`, or null.
+  function pointAt({ pts, step }, a) {
+    let lo = 0, hi = pts.length - 1, hit = null;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (pts[mid].ms <= a) { hit = pts[mid]; lo = mid + 1; } else hi = mid - 1;
+    }
+    return hit && a < hit.ms + step ? hit : null;
+  }
+  // MTU table of a chart: the start of every MTU some series covers (at the
+  // finest resolution), and per MTU the shown series' values with their swatch.
+  function mtuTable(traces) {
+    const series = [];
+    let fine = Infinity;
     traces.forEach((t) => {
-      const pts = (byAxis[t.yaxis || 'y'] ||= new Map());
-      (t.x || []).forEach((xv, i) => {
-        const yv = t.y?.[i];
-        if (yv !== null && yv !== undefined && !pts.has(xv)) pts.set(xv, yv);
+      const r = realPoints(t);
+      if (!r.pts.length) return;
+      fine = Math.min(fine, r.step);
+      const bar = t.type === 'bar';
+      series.push(Object.assign(r, { t,
+        shown: t.visible !== false && t.visible !== 'legendonly' && !!t.name,
+        sw: { kind: bar ? 'bar' : 'line', dash: t.line?.dash,
+          color: (bar ? t.marker?.color : t.line?.color) || cssVar('--text-2') } }));
+    });
+    if (!series.length) return null;
+    const starts = new Set();
+    series.forEach((r) => r.pts.forEach((p) => { for (let m = p.ms; m < p.ms + r.step; m += fine) starts.add(m); }));
+    const vals = new Map();
+    [...starts].sort((u, v) => u - v).forEach((m) => {
+      const rows = [];
+      series.forEach((r) => {
+        const p = r.shown && pointAt(r, m);
+        if (p) rows.push({ name: r.t.name, text: hoverValue(r.t, p.i), sw: r.sw });
       });
+      vals.set(m, rows);
     });
-    const helpers = Object.entries(byAxis).filter(([, pts]) => pts.size).map(([axis, pts]) => {
-      const x = [...pts.keys()].sort();
-      return { type: 'scatter', mode: 'markers', x, y: x.map((xv) => pts.get(xv)), yaxis: axis, name: '', showlegend: false,
-        customdata: x.map(berlinLabel), marker: { opacity: 0, size: 1 }, hovertemplate: '<b>%{customdata}</b><extra></extra>' };
-    });
-    return [...helpers, ...traces];
+    return { starts: [...vals.keys()], fine, vals };
   }
   const toMap = (pts) => new Map((pts || []).map((p) => [p.t, p.v]));
   const diff = (a, b) => {
@@ -211,10 +267,19 @@
   // "... Fill" series hold the MTUs ENTSO-E has no German total for yet
   // (control-area sum, one area possibly estimated). They are drawn as a
   // dotted continuation of the official line and as lighter bars.
-  const joinFill = (official, fill) => ((fill || []).length ? [...(official || []).slice(-1), ...fill] : []);
+  // The dotted line starts at the last official point so the two join; that
+  // point is drawing only (meta.drawOnly), the hover lists it under "Ist".
+  const fillLine = (official, fill, name, color) => {
+    const last = (official || []).filter((q) => isNum(q.v)).slice(-1);
+    const t = line([...last, ...(fill || [])], name, color, 'dot');
+    if (last.length && (fill || []).length) t.meta.drawOnly.push(0);
+    return t;
+  };
+  // Behind the bridged MTUs, whole MTUs [first, last + step] like the bars.
   const prelimBand = (fill) => {
     if (!(fill || []).length) return [];
-    const x0 = Date.parse(fill[0].t) - 450e3, x1 = Date.parse(fill.at(-1).t) + 450e3;
+    const ms = fill.map((q) => Date.parse(q.t));
+    const x0 = ms[0], x1 = ms.at(-1) + stepOf(ms);
     return [{ type: 'rect', layer: 'below', xref: 'x', yref: 'paper', x0: utcX(x0), x1: utcX(x1), y0: 0, y1: 1,
       fillcolor: cssVar('--line-soft'), opacity: 0.8, line: { width: 0 } }];
   };
@@ -265,16 +330,36 @@
       font: { color: text2, size: 11, family: 'Inter, system-ui, sans-serif' },
       margin: { l: 56, r: 12, t: 8, b: 30 },
       showlegend: false,  // keys live in the HTML chart head
-      hovermode: 'x unified',
-      hoverlabel: { bgcolor: cssVar('--surface-2'), bordercolor: cssVar('--line'), font: { color: cssVar('--text') } },
+      hovermode: false,  // hover is drawn by the hover section, not Plotly
       barcornerradius: 2,
       xaxis: { type: 'date', tickformat: '%H:%M', hoverformat: '%d.%m. %H:%M', gridcolor: grid, linecolor: grid, zeroline: false, color: muted },
       yaxis: { gridcolor: grid, zerolinecolor: cssVar('--line'), ticksuffix: '', color: muted, separatethousands: true, tickformat: ',.0f', fixedrange: true },
       separators: lang() === 'en' ? '.,' : ',.',
     }, extra);
   }
+  // Step lines: a point holds its value for one MTU. With shape 'hv' the last
+  // point of a series (or of a run before a missing MTU) would draw no step,
+  // and a missing MTU would be bridged by the previous value. So each run is
+  // closed with a point at the end of its last MTU and, before a missing MTU,
+  // broken with a null. The step is the series' own resolution (smallest
+  // spacing), so hourly series stay whole. Those added points are listed in
+  // meta.drawOnly: drawing only, never in a tooltip or the x range; the step
+  // is kept in meta.step.
+  function stepped(pts) {
+    const real = (pts || []).filter((p) => p.v !== null && p.v !== undefined);
+    const t = real.map((p) => Date.parse(p.t));
+    const step = stepOf(t);
+    const x = [], y = [], added = [];
+    const add = (ms, v) => { added.push(x.length); x.push(utcX(ms)); y.push(v); };
+    real.forEach((p, i) => {
+      if (i && t[i] - t[i - 1] > step) { add(t[i - 1] + step, real[i - 1].v); add(t[i - 1] + step, null); }
+      x.push(utcX(p.t)); y.push(p.v);
+    });
+    if (real.length) add(t[t.length - 1] + step, real[real.length - 1].v);
+    return { x, y, meta: { drawOnly: added, step } };
+  }
   const line = (pts, name, color, dash = 'solid', yaxis = 'y', extra = {}) => Object.assign({
-    type: 'scatter', mode: 'lines', x: xs(pts), y: ys(pts), name, yaxis,
+    type: 'scatter', mode: 'lines', ...stepped(pts), name, yaxis,
     line: { color, width: 2, dash, shape: 'hv' }, hovertemplate: `%{y:,.0f} MW`,
   }, extra);
   // prelim: Set of timestamps whose bars are preliminary. Same traces with
@@ -287,8 +372,14 @@
     const p = (pts || []).map((q) => ({ t: q.t, v: q.v > 0 ? q.v : null }));
     const n = (pts || []).map((q) => ({ t: q.t, v: q.v < 0 ? q.v : null }));
     const isPre = (q) => !!prelim && prelim.has(q.t);
+    // A bar fills its own MTU [t, t+step) like the step lines above it. By
+    // default Plotly centres a bar on t and, with two traces, puts them side
+    // by side, so "above" bars sat in the previous MTU. An MTU has only one
+    // of the two (the other is null), so both share the same slot.
+    const step = stepOf((pts || []).filter((q) => isNum(q.v)).map((q) => Date.parse(q.t)));
     const trace = (arr, color, label) => ({
       type: 'bar', x: xs(arr), y: ys(arr), name: label, yaxis,
+      offset: step * 0.075, width: step * 0.85, meta: { step },
       // Pre-formatted (de-DE, explicit sign): Plotly's '%{y:+,.0f}' is not applied in unified hover and printed raw values like '-58.431'.
       customdata: arr.map((q) => `${sgn(q.v)} ${unit}${isPre(q) ? ` · ${tr('prelim')}` : ''}`),
       hovertemplate: '%{customdata}',
@@ -303,6 +394,8 @@
     if (!traces.some((t) => t.x && t.x.length)) {
       if (window.Plotly) Plotly.purge(el);
       delete el.dataset.sync;
+      delete el.dataset.snap;
+      el._hov = null;
       el.innerHTML = `<div class="empty">${tr('noData')}</div>`;
       return;
     }
@@ -318,31 +411,208 @@
     // A zoom (kept per chart group) survives the refreshes of the same day.
     const zoom = state.zoom[groupOf(id)[0]];
     if (zoom) range = zoom;
-    // The unified-hover title would show the UTC x value; the Berlin time row
-    // from withBerlinTime replaces it.
-    layout.xaxis = Object.assign({}, layout.xaxis, ticks, { unifiedhovertitle: { text: ' ' }, showticklabels: xLabels },
+    layout.xaxis = Object.assign({}, layout.xaxis, ticks, { showticklabels: xLabels },
       range ? { range, autorange: false } : {});
     if (!xLabels) layout.margin = Object.assign({}, m, { b: 6 });
-    Plotly.react(el, withBerlinTime(traces), layout, PLOT_CFG).then(() => syncZoom(el));
+    el._mtu = mtuTable(traces);
+    Plotly.react(el, traces, layout, PLOT_CFG).then(() => { syncZoom(el); bindHover(el); });
   }
   const NARROW_PX = 560;
   const isNarrow = (el) => (el.clientWidth || 800) < NARROW_PX;
   // Common x range of one panel's charts (bars are centred on the MTU start).
+  // From the start of the first MTU to the end of the last one, so the last
+  // step and the last bar are shown whole.
   function xRange(...lists) {
     let lo = Infinity, hi = -Infinity;
-    lists.flat().forEach((t) => (t.x || []).forEach((x, i) => {
-      if (t.y?.[i] === null || t.y?.[i] === undefined) return;
-      const v = Date.parse(`${x}Z`);
-      if (v < lo) lo = v;
-      if (v > hi) hi = v;
-    }));
-    return Number.isFinite(lo) ? [utcX(lo - 450e3), utcX(hi + 450e3)] : null;
+    lists.flat().forEach((t) => {
+      const { pts, step } = realPoints(t);
+      if (!pts.length) return;
+      lo = Math.min(lo, pts[0].ms);
+      hi = Math.max(hi, pts.at(-1).ms + step);
+    });
+    return Number.isFinite(lo) ? [utcX(lo), utcX(hi)] : null;
   }
   // Drag to zoom the time axis; the charts of one panel follow each other,
   // double-click resets. The zoom is kept in state, so refreshes keep it.
   const SYNC = [['chRes', 'chResDiff'], ['chLoad', 'chLoadDiff'], ['chSys', 'chRebap', 'chReg']];
   const groupOf = (id) => SYNC.find((g) => g.includes(id)) || [id];
   let syncing = false;
+  // ---------- hover ----------
+  // One MTU is hovered at a time per panel: the one under the cursor (or
+  // finger). It is shaded in every chart of the panel. With a mouse each
+  // chart shows a box with the interval and its values, swatches as in the
+  // legend; on touch screens there is no box (it would sit under the
+  // finger): the values appear in the chart heads instead, like a live
+  // legend. A horizontal drag scrubs, a vertical one scrolls.
+  const TOUCH = window.matchMedia?.('(hover: none)').matches ?? false;
+  // Start of the MTU of grid g that contains ms, or null (gap, outside).
+  function mtuAt(g, ms) {
+    if (!g || !Number.isFinite(ms)) return null;
+    let lo = 0, hi = g.starts.length - 1, start = null;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (g.starts[mid] <= ms) { start = g.starts[mid]; lo = mid + 1; } else hi = mid - 1;
+    }
+    return start !== null && ms < start + g.fine ? start : null;
+  }
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  // A quiet band over [start, start+fine), behind the data.
+  function drawBand(el) {
+    const fl = el._fullLayout, layer = el.querySelector('.main-svg .cartesianlayer');
+    let r = el.querySelector('rect.mtu-band');
+    if (!el._hov || !fl || !layer) { r?.remove(); return; }
+    const xa = fl.xaxis, ya = fl.yaxis;
+    const x0 = Math.max(0, xa.c2p(el._hov.start)), x1 = Math.min(xa._length, xa.c2p(el._hov.start + el._mtu.fine));
+    if (!(x1 > x0)) { r?.remove(); return; }
+    if (!r) { r = document.createElementNS(SVGNS, 'rect'); r.setAttribute('class', 'mtu-band'); }
+    if (r.parentNode !== layer || layer.firstChild !== r) layer.insertBefore(r, layer.firstChild);
+    // At phone width an MTU is ~3 px: keep it visible.
+    const w = Math.max(x1 - x0, 2);
+    r.setAttribute('x', xa._offset + x0); r.setAttribute('y', ya._offset);
+    r.setAttribute('width', w); r.setAttribute('height', ya._length);
+    r.classList.toggle('thin', x1 - x0 < 6);
+  }
+  // Live legend (touch): interval next to the title, each series' value at
+  // its key; a series without a key (e.g. reBAP) next to the interval. The
+  // slots are always there, as wide as their widest value of the day, so
+  // the head never reflows and the chart does not move under the finger.
+  // Widest of `texts` as rendered in a slot of class cls under parent (hidden probe).
+  function slotPx(parent, cls, texts) {
+    const m = Object.assign(document.createElement('span'), { className: cls });
+    m.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;min-width:0';
+    parent.append(m);
+    let w = 0;
+    for (const t of texts) { m.textContent = t; w = Math.max(w, m.getBoundingClientRect().width); }
+    m.remove();
+    return Math.ceil(w) + 1;
+  }
+  function headValues(el) {
+    const h = el.previousElementSibling, g = el._mtu;
+    if (!h?.classList.contains('chead') || !g) return;
+    h.querySelectorAll('.kv, .hvt, .kvx').forEach((n) => n.remove());
+    const cur = new Map((el._hov ? g.vals.get(el._hov.start) || [] : []).map((r) => [r.name, r.text]));
+    const ct = h.querySelector('.ct');
+    if (!ct) return;
+    // Slot widths are measured once per render (g is rebuilt by plot()).
+    const widths = (g.slotPx ||= new Map());
+    const span = (cls, parent, text, texts, key) => {
+      if (!widths.has(key)) widths.set(key, slotPx(parent, cls, texts));
+      // an empty slot keeps its line height (no-break space), else its row would collapse
+      const n = Object.assign(document.createElement('span'), { className: cls, textContent: text || '\u00a0' });
+      n.style.minWidth = `${widths.get(key)}px`;
+      parent.append(n);
+    };
+    const names = new Map();  // series -> all its values of the day
+    g.vals.forEach((rows) => rows.forEach(({ name, text }) => { if (!names.has(name)) names.set(name, new Set()); names.get(name).add(text); }));
+    span('hvt', ct, el._hov ? mtuLabel(el._hov.start, g.fine).replace(/^.*?(\d{2}:\d{2}–\d{2}:\d{2}).*$/, '$1') : '', ['00:00–00:00', '23:45–00:00'], 'hvt');
+    const keyed = new Set();
+    h.querySelectorAll('.key[data-name]').forEach((k) => {
+      const name = k.dataset.name;
+      keyed.add(name);
+      if (names.has(name)) span('kv', k, cur.get(name) ?? '', names.get(name), `kv|${name}`);
+    });
+    names.forEach((widest, name) => {
+      if (!keyed.has(name)) span('kvx', ct, cur.has(name) ? `${name} ${cur.get(name)}` : '', [...widest].map((t) => `${name} ${t}`), `kvx|${name}`);
+    });
+  }
+  // Mouse: the box beside the shaded MTU, right of it unless there is no
+  // room; at the cursor's height in the hovered chart, centred in partners.
+  function drawTip(el) {
+    let tip = el.querySelector(':scope > .mtu-tip');
+    const fl = el._fullLayout, g = el._mtu;
+    if (!el._hov || !fl || !g) { tip?.remove(); return; }
+    if (!tip) { tip = Object.assign(document.createElement('div'), { className: 'mtu-tip' }); el.append(tip); }
+    const { start, y } = el._hov;
+    tip.innerHTML = `<b>${esc(mtuLabel(start, g.fine))}</b>` + (g.vals.get(start) || []).map((r) =>
+      `<span class="sw">${swatch(r.sw)}</span><span>${esc(r.name)}</span><span class="v">${esc(r.text)}</span>`).join('');
+    const xa = fl.xaxis, sz = fl._size, w = tip.offsetWidth, h = tip.offsetHeight;
+    const x0 = xa._offset + xa.c2p(start), x1 = xa._offset + xa.c2p(start + g.fine);
+    let left = x1 + 10;
+    if (left + w > el.clientWidth - 2) left = x0 - 10 - w;
+    const top = Math.min(Math.max((y ?? sz.t + sz.h / 2) - h / 2, 0), Math.max(sz.t + sz.h - h, 0));
+    Object.assign(tip.style, { left: `${Math.max(left, 0)}px`, top: `${top}px` });
+  }
+  function showMtu(el, start, y) {
+    if (el._hov?.start === start && el._hov.y === y) return;
+    el._hov = { start, y };
+    drawBand(el);
+    if (TOUCH) headValues(el); else drawTip(el);
+  }
+  function hideMtu(el) {
+    if (!el._hov) return;
+    el._hov = null;
+    drawBand(el);
+    if (TOUCH) headValues(el); else drawTip(el);
+  }
+  // The hovered MTU in el and in the other charts of its panel. A partner
+  // shows its own MTU that contains `start`; none there, nothing shown.
+  function showGroup(el, start, y) {
+    showMtu(el, start, y);
+    groupOf(el.id).forEach((o) => {
+      const p = $(o);
+      if (o === el.id || !p?._mtu || !p._fullLayout) return;
+      const s = mtuAt(p._mtu, start);
+      if (s === null) hideMtu(p); else showMtu(p, s);
+    });
+  }
+  function hideGroup(el) {
+    groupOf(el.id).forEach((o) => { if ($(o)) hideMtu($(o)); });
+  }
+  function bindHover(el) {
+    if (TOUCH) { scrubber(el); return; }
+    // DOM listeners survive Plotly.purge (same element), Plotly's (el.on) do not.
+    if (!el._mouseBound) {
+      el._mouseBound = true;
+      el.addEventListener('mousemove', (e) => {
+        const drag = el.querySelector('.nsewdrag');
+        // no hover while a zoom box is dragged or outside the plot area
+        if (e.buttons || !drag || !el._mtu || !el._fullLayout) { hideGroup(el); return; }
+        const r = drag.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) { hideGroup(el); return; }
+        const start = mtuAt(el._mtu, el._fullLayout.xaxis.p2c(e.clientX - r.left));
+        if (start === null) hideGroup(el);
+        else showGroup(el, start, e.clientY - el.getBoundingClientRect().top);
+      });
+      el.addEventListener('mouseleave', () => hideGroup(el));
+    }
+    // A redraw (refresh, zoom, resize) moves the axes: place band and box again.
+    if (!el.dataset.snap && el.on) {
+      el.dataset.snap = '1';
+      el.on('plotly_afterplot', () => { drawBand(el); drawTip(el); });
+    }
+  }
+  // Touch: a transparent layer over the plot area takes the finger, so
+  // Plotly neither zooms nor shows its box there. touch-action: pan-y
+  // leaves vertical swipes to the page.
+  function scrubber(el) {
+    const place = () => {
+      const fl = el._fullLayout;
+      let ov = el.querySelector(':scope > .scrub');
+      if (!fl) return;
+      if (!ov) {
+        ov = document.createElement('div');
+        ov.className = 'scrub';
+        const at = (e) => {
+          const start = mtuAt(el._mtu, el._fullLayout.xaxis.p2c(e.clientX - ov.getBoundingClientRect().left));
+          if (start === null) hideGroup(el); else showGroup(el, start);
+        };
+        ov.addEventListener('pointerdown', at);
+        ov.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse' || e.buttons) at(e); });
+        el.append(ov);
+      }
+      const sz = fl._size;
+      Object.assign(ov.style, { left: `${sz.l}px`, top: `${sz.t}px`, width: `${sz.w}px`, height: `${sz.h}px` });
+      drawBand(el);
+      headValues(el);  // the head is rebuilt on every render
+    };
+    place();
+    if (!el.dataset.snap && el.on) { el.dataset.snap = '1'; el.on('plotly_afterplot', place); }
+  }
+  // Touch: a tap outside the charts clears the hovered MTU everywhere.
+  if (TOUCH) document.addEventListener('pointerdown', (e) => {
+    if (e.target.closest?.('.scrub')) return;
+    SYNC.flat().concat(['chFlow', 'chOut']).forEach((id) => { const el = $(id); if (el?._hov) hideMtu(el); });
+  });
   function syncZoom(el) {
     if (el.dataset.sync || !el.on) return;
     el.dataset.sync = '1';
@@ -385,7 +655,7 @@
     }
     const hidden = state.hidden[id] || new Set();
     const key = (k) => (k.toggle === false
-      ? `<span class="key">${swatch(k)}${esc(k.name)}</span>`
+      ? `<span class="key" data-name="${esc(k.name)}">${swatch(k)}${esc(k.name)}</span>`
       : `<button type="button" class="key" data-chart="${id}" data-name="${esc(k.name)}" aria-pressed="${!hidden.has(k.name)}" title="${tr('toggleKey')}">${swatch(k)}${esc(k.name)}</button>`);
     h.innerHTML = `<div class="ct"><b>${esc(title)}</b>${note ? `<span>${note}</span>` : ''}</div>`
       + (keys.length ? `<div class="ck">${keys.map(key).join('')}</div>` : '');
@@ -427,7 +697,7 @@
     const main = series.map(([name, key, dash], i) => line(pts(key), name, C[i], dash));
     const keys = series.map(([name, , dash], i) => lk(name, C[i], dash));
     if (fill.length) {
-      main.splice(1, 0, line(joinFill(pts('Actual'), fill), tr('actualPrelim'), C[0], 'dot'));
+      main.splice(1, 0, fillLine(pts('Actual'), fill, tr('actualPrelim'), C[0]));
       keys.splice(1, 0, lk(tr('actualPrelim'), C[0], 'dot'));
     }
     const dev = bars(err, 'y', 'MW', [tr('aboveFc'), tr('belowFc')], errFill.length ? new Set(errFill.map((q) => q.t)) : null);
@@ -473,7 +743,7 @@
     const loadFill = s['Load Actual Fill'] || [], residFill = s['Residual Load Actual Fill'] || [], surpFill = s['Residual Load Surprise Fill'] || [];
     [[loadFill, s['Load Actual'], tr('loadActPrelim'), cL], [residFill, s['Residual Load Actual'], tr('residActPrelim'), cR]].forEach(([fill, official, name, color]) => {
       if (!fill.length) return;
-      main.push(line(joinFill(official, fill), name, color, 'dot'));
+      main.push(fillLine(official, fill, name, color));
       keys.push(lk(name, color, 'dot'));
     });
     const dev = bars([...(s['Residual Load Surprise'] || []), ...surpFill], 'y', 'MW', [tr('higherFc'), tr('lowerFc')],
@@ -559,14 +829,16 @@
     const zoneColors = { DE_LU: cssVar('--s1'), FR: cssVar('--s2'), NL: cssVar('--s3'), BE: cssVar('--s4') };
     const outTraces = OUT_ZONES.map((zn) => line(d.series?.[zn], ZONE_NAMES[zn], zoneColors[zn]));
     const hiddenZones = state.hidden.chOut || new Set();
+    // Labels start where the line ends: after the step of its last MTU.
     const ends = OUT_ZONES.filter((zn) => !hiddenZones.has(ZONE_NAMES[zn]))
-      .map((zn) => ({ zn, p: (d.series?.[zn] || []).at(-1) })).filter((e) => e.p && isNum(e.p.v));
+      .map((zn) => ({ zn, p: (d.series?.[zn] || []).at(-1), step: outTraces[OUT_ZONES.indexOf(zn)].meta.step }))
+      .filter((e) => e.p && isNum(e.p.v));
     const top = Math.max(1, ...ends.map((e) => e.p.v));
     const minGap = top * 0.09;  // keep end labels apart when zones sit close (e.g. NL/BE)
     const placed = ends.sort((a, b) => a.p.v - b.p.v).map((e) => ({ ...e, y: e.p.v }));
     placed.forEach((e, i) => { if (i && e.y - placed[i - 1].y < minGap) e.y = placed[i - 1].y + minGap; });
     const labels = placed.map((e) => ({
-      x: utcX(e.p.t), y: e.y, xref: 'x', yref: 'y', xanchor: 'left', xshift: 6, showarrow: false,
+      x: utcX(Date.parse(e.p.t) + e.step), y: e.y, xref: 'x', yref: 'y', xanchor: 'left', xshift: 6, showarrow: false,
       text: `<span style="color:${zoneColors[e.zn]}">■</span> ${ZONE_NAMES[e.zn]}`, font: { size: 11, color: cssVar('--text-2') },
     }));
     head('chOut', tr('outTitle'), 'MW', OUT_ZONES.map((zn) => lk(ZONE_NAMES[zn], zoneColors[zn])));
@@ -659,7 +931,7 @@
     const shapes = [];
     if (nowcast.length) {
       // Preliminary quarter-hours: a quiet band behind the lighter bars.
-      const x0 = Date.parse(nowcast[0].t) - 450e3, x1 = Date.parse(nowcast.at(-1).t) + 450e3;
+      const x0 = Date.parse(nowcast[0].t), x1 = Date.parse(nowcast.at(-1).t) + bal[0].meta.step;
       shapes.push({ type: 'rect', layer: 'below', xref: 'x', yref: 'paper', x0: utcX(x0), x1: utcX(x1), y0: 0, y1: 1,
         fillcolor: cssVar('--line-soft'), opacity: 0.8, line: { width: 0 } });
     }

@@ -108,7 +108,17 @@ html:not([lang="en"]) [data-lang="en"],html[lang="en"] [data-lang="de"]{display:
 .seg button[aria-pressed=true]{background:var(--surface-2);color:var(--text);font-weight:700}
 /* Charts: one HTML head per chart (title, unit, keys), then the plot.
    Heights include the x-axis band; only the last chart of a panel shows it. */
-.chart{height:300px}
+.chart{height:300px;position:relative}
+/* hovered MTU: shaded band behind the data; touch: scrub layer and live legend */
+.mtu-band{fill:var(--text);fill-opacity:.07;pointer-events:none}
+.mtu-band.thin{fill-opacity:.22}
+.mtu-tip{position:absolute;z-index:3;pointer-events:none;display:grid;grid-template-columns:auto auto auto;align-items:center;gap:3px 8px;padding:8px 10px;background:var(--surface-2);border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.18);color:var(--text);font-size:12px;line-height:1.35;white-space:nowrap}
+.mtu-tip>b{grid-column:1/-1;font-weight:650;margin-bottom:2px}
+.mtu-tip .sw{display:flex;align-items:center;justify-content:center}
+.mtu-tip .v{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.chart .scrub{position:absolute;z-index:2;touch-action:pan-y;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+.chead .ct .hvt,.chead .ct .kvx{display:inline-block;color:var(--text);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.key .kv{display:inline-block;color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
 #chRes,#chLoad{height:240px}
 #chResDiff,#chLoadDiff{height:150px}
 #chFlow{height:300px}

@@ -178,7 +178,7 @@ class FrontendV51Tests(unittest.TestCase):
     def test_x_axis_is_utc_with_berlin_labels(self):
         js = Path('app/static/app.js').read_text(encoding='utf-8')
         self.assertNotIn('p.t.slice(0, 19)', js)  # old wall-clock x values collide on DST day
-        for needle in ('utcX', 'timeTicks', 'withBerlinTime', "timeZone: 'Europe/Berlin'"):
+        for needle in ('utcX', 'timeTicks', 'mtuLabel', "timeZone: 'Europe/Berlin'"):
             self.assertIn(needle, js)
 
 
