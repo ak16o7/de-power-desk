@@ -842,10 +842,13 @@
       text: `<span style="color:${zoneColors[e.zn]}">■</span> ${ZONE_NAMES[e.zn]}`, font: { size: 11, color: cssVar('--text-2') },
     }));
     head('chOut', tr('outTitle'), 'MW', OUT_ZONES.map((zn) => lk(ZONE_NAMES[zn], zoneColors[zn])));
+    // Fixed time range: with autorange Plotly widens the axis until the end
+    // labels fit inside the plot, on a phone by half a day. The labels sit at
+    // the range end and extend into the right margin instead.
     plot('chOut', outTraces, baseLayout({
       margin: { l: 56, r: 64, t: 12, b: 30 }, annotations: labels,
       yaxis: Object.assign(baseLayout().yaxis, { rangemode: 'tozero' }),
-    }));
+    }), { range: xRange(outTraces) });
 
     const typeLabel = (n) => (n.notice_type === 'forced' ? `<span class="flag">${tr('unplanned')}</span>` : n.notice_type === 'planned' ? tr('planned') : tr('unknown'));
     const window_ = (n) => `${dayTime(n.event_start)} – ${n.duration_class === 'open_ended' ? tr('open') : dayTime(n.event_end)}`;
