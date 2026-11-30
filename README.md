@@ -19,6 +19,11 @@ Demo Website: https://de-power-desk.onrender.com/
 
 Die Markierung „bullish/bearish“ ist eine einfache Desk-Heuristik: EE-Abweichung ab ±300 MW, Residuallast ab ±500 MW, Kraftwerks-Δ ab ±300 MW. Sie ist keine Handelsempfehlung.
 
+## v5.8.5: Eigene Hover-Box
+
+- **Box:** Die Hover-Box zeichnet das Dashboard jetzt selbst statt Plotly. Jede Zeile hat dasselbe Linien- oder Balkensymbol wie die Legende, mit Farbe und Strichart (Ist durchgezogen, Day-Ahead gestrichelt); die Werte stehen rechtsbündig. Vorher waren die Symbole dünne Schriftzeichen, auf manchen Systemen kaum farbig.
+- **Gekoppelter Hover:** Beim Wechsel in die nächste Viertelstunde verschwand die Box im Partner-Diagramm kurz und kam erst bei der nächsten Mausbewegung zurück. Plotly meldete beim Wechsel ein „Unhover“; das gibt es jetzt nicht mehr.
+
 ## v5.8.4: Viertelstunde als Zeitraum, gekoppelter Hover, Werte am Handy
 
 - **Zeitraum statt Zeitpunkt:** Der Tooltip nennt die Lieferviertelstunde, z. B. „30.11., 13:00–13:15 MEZ“, wie ENTSO-E und EPEX.

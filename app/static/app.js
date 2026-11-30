@@ -144,7 +144,7 @@
   // Plotly ignores UTC offsets in date strings. Berlin wall-clock strings would
   // collide on the DST fall-back day (02:00–02:59 happens twice) and draw two
   // MTUs on top of each other. So x is plotted in UTC; tick labels and the
-  // hover time are rendered in Europe/Berlin (see timeTicks / withBerlinTime).
+  // hover time are rendered in Europe/Berlin (see timeTicks / mtuLabel).
   const utcX = (iso) => new Date(iso).toISOString().slice(0, 19);
   const xs = (pts) => (pts || []).map((p) => utcX(p.t));
   const ys = (pts) => (pts || []).map((p) => p.v);
@@ -174,17 +174,12 @@
     }
     return { tickmode: 'array', tickvals: vals, ticktext: text };
   }
-  // The tooltip is built here, not by Plotly. Unified hover lists, for every
-  // trace, its point NEAREST to the cursor (within 20 px), so a series that
-  // ends at 14:00 showed its 14:00 value at 14:15, 14:30 and 14:45, and on the
-  // right half of a step the next MTU was shown. One invisible companion trace
-  // per subplot (unified hover only lists traces of the hovered subplot) has a
-  // point at the start t of every MTU [t, t+step), so the hover line and box
-  // sit on the step's edge. It carries the Berlin time of t and the value each
-  // series holds during that MTU (an hourly value in all four of its MTUs);
-  // a series without a value there has no row. The visible traces do not
-  // hover themselves. Which MTU is hovered is decided by snapHover(): the one
-  // under the cursor, not the nearest start.
+  // The hover is not Plotly's: its unified hover lists, for every trace, the
+  // point NEAREST to the cursor, so a series that ends at 14:00 showed its
+  // 14:00 value at 14:15, 14:30 and 14:45, and its swatches were glyphs. The
+  // charts keep a table of their MTUs [t, t+step) with the value each series
+  // holds there (an hourly value in all four of its MTUs; no value, no row),
+  // and the hover section below shows the MTU under the cursor from it.
   // Points a step line adds only for drawing (see stepped()); never in a tooltip or the x range.
   const drawOnly = (t) => new Set(t.meta?.drawOnly || []);
   // Resolution of a series: its smallest spacing (15 min if it has one point).
@@ -220,43 +215,34 @@
     }
     return hit && a < hit.ms + step ? hit : null;
   }
-  function withBerlinTime(traces) {
-    const byAxis = {};
+  // MTU table of a chart: the start of every MTU some series covers (at the
+  // finest resolution), and per MTU the shown series' values with their swatch.
+  function mtuTable(traces) {
+    const series = [];
+    let fine = Infinity;
     traces.forEach((t) => {
       const r = realPoints(t);
       if (!r.pts.length) return;
-      const axis = (byAxis[t.yaxis || 'y'] ||= { series: [], fine: Infinity });
-      axis.fine = Math.min(axis.fine, r.step);
-      axis.series.push(Object.assign(r, { t,
+      fine = Math.min(fine, r.step);
+      const bar = t.type === 'bar';
+      series.push(Object.assign(r, { t,
         shown: t.visible !== false && t.visible !== 'legendonly' && !!t.name,
-        color: t.line?.color || (typeof t.marker?.color === 'string' ? t.marker.color : '') || cssVar('--text-2') }));
+        sw: { kind: bar ? 'bar' : 'line', dash: t.line?.dash,
+          color: (bar ? t.marker?.color : t.line?.color) || cssVar('--text-2') } }));
     });
-    const helpers = Object.entries(byAxis).map(([axis, a]) => {
-      // Every MTU some series covers, at the finest resolution on this subplot.
-      const starts = new Set();
-      a.series.forEach((r) => r.pts.forEach((p) => { for (let m = p.ms; m < p.ms + r.step; m += a.fine) starts.add(m); }));
-      const grid = [...starts].sort((u, v) => u - v);
-      const x = [], y = [], customdata = [], vals = [];
-      grid.forEach((m) => {
-        const rows = [`<b>${mtuLabel(m, a.fine)}</b>`], v = [];
-        let yv = null;
-        a.series.forEach((r) => {
-          const p = pointAt(r, m);
-          if (!p) return;
-          if (yv === null) yv = r.t.y[p.i];
-          if (!r.shown) return;
-          const text = hoverValue(r.t, p.i);
-          rows.push(`<span style="color:${r.color}">━</span> ${esc(r.t.name)}: ${esc(text)}`);
-          v.push([r.t.name, text]);
-        });
-        x.push(utcX(m)); y.push(yv); customdata.push(rows.join('<br>')); vals.push(v);
+    if (!series.length) return null;
+    const starts = new Set();
+    series.forEach((r) => r.pts.forEach((p) => { for (let m = p.ms; m < p.ms + r.step; m += fine) starts.add(m); }));
+    const vals = new Map();
+    [...starts].sort((u, v) => u - v).forEach((m) => {
+      const rows = [];
+      series.forEach((r) => {
+        const p = r.shown && pointAt(r, m);
+        if (p) rows.push({ name: r.t.name, text: hoverValue(r.t, p.i), sw: r.sw });
       });
-      return { type: 'scatter', mode: 'markers', x, y, customdata, yaxis: axis, name: '', showlegend: false,
-        meta: { mtu: grid, fine: a.fine, vals },
-        marker: { opacity: 0, size: 1 }, hovertemplate: '%{customdata}<extra></extra>' };
+      vals.set(m, rows);
     });
-    // Plotly ignores hoverinfo when a hovertemplate is set, so drop the template (hoverValue has read it).
-    return [...helpers, ...traces.map(({ hovertemplate, ...t }) => Object.assign(t, { hoverinfo: 'skip' }))];
+    return { starts: [...vals.keys()], fine, vals };
   }
   const toMap = (pts) => new Map((pts || []).map((p) => [p.t, p.v]));
   const diff = (a, b) => {
@@ -298,10 +284,9 @@
       font: { color: text2, size: 11, family: 'Inter, system-ui, sans-serif' },
       margin: { l: 56, r: 12, t: 8, b: 30 },
       showlegend: false,  // keys live in the HTML chart head
-      hovermode: 'x unified',
-      hoverlabel: { bgcolor: cssVar('--surface-2'), bordercolor: cssVar('--line'), font: { color: cssVar('--text') } },
+      hovermode: false,  // hover is drawn by the hover section, not Plotly
       barcornerradius: 2,
-      xaxis: { type: 'date', tickformat: '%H:%M', hoverformat: '%d.%m. %H:%M', gridcolor: grid, linecolor: grid, zeroline: false, color: muted, showspikes: false },
+      xaxis: { type: 'date', tickformat: '%H:%M', hoverformat: '%d.%m. %H:%M', gridcolor: grid, linecolor: grid, zeroline: false, color: muted },
       yaxis: { gridcolor: grid, zerolinecolor: cssVar('--line'), ticksuffix: '', color: muted, separatethousands: true, tickformat: ',.0f', fixedrange: true },
       separators: lang() === 'en' ? '.,' : ',.',
     }, extra);
@@ -380,18 +365,11 @@
     // A zoom (kept per chart group) survives the refreshes of the same day.
     const zoom = state.zoom[groupOf(id)[0]];
     if (zoom) range = zoom;
-    // The unified-hover title would show the UTC x value; the Berlin time row
-    // from withBerlinTime replaces it.
-    layout.xaxis = Object.assign({}, layout.xaxis, ticks, { unifiedhovertitle: { text: ' ' }, showticklabels: xLabels },
+    layout.xaxis = Object.assign({}, layout.xaxis, ticks, { showticklabels: xLabels },
       range ? { range, autorange: false } : {});
     if (!xLabels) layout.margin = Object.assign({}, m, { b: 6 });
-    const all = withBerlinTime(traces);
-    const grids = all.filter((t) => t.meta?.mtu);
-    const vals = new Map();
-    grids.forEach((t) => t.meta.mtu.forEach((m, i) => vals.set(m, [...(vals.get(m) || []), ...t.meta.vals[i]])));
-    el._mtu = grids.length ? { starts: [...vals.keys()].sort((u, v) => u - v),
-      fine: Math.min(...grids.map((t) => t.meta.fine)), vals } : null;
-    Plotly.react(el, all, layout, PLOT_CFG).then(() => { syncZoom(el); snapHover(el); });
+    el._mtu = mtuTable(traces);
+    Plotly.react(el, traces, layout, PLOT_CFG).then(() => { syncZoom(el); bindHover(el); });
   }
   const NARROW_PX = 560;
   const isNarrow = (el) => (el.clientWidth || 800) < NARROW_PX;
@@ -416,9 +394,10 @@
   // ---------- hover ----------
   // One MTU is hovered at a time per panel: the one under the cursor (or
   // finger). It is shaded in every chart of the panel. With a mouse each
-  // chart shows its Plotly box; on touch screens there is no box (it would
-  // sit under the finger): the values appear in the chart heads instead,
-  // like a live legend. A horizontal drag scrubs, a vertical one scrolls.
+  // chart shows a box with the interval and its values, swatches as in the
+  // legend; on touch screens there is no box (it would sit under the
+  // finger): the values appear in the chart heads instead, like a live
+  // legend. A horizontal drag scrubs, a vertical one scrolls.
   const TOUCH = window.matchMedia?.('(hover: none)').matches ?? false;
   // Start of the MTU of grid g that contains ms, or null (gap, outside).
   function mtuAt(g, ms) {
@@ -465,7 +444,7 @@
     const h = el.previousElementSibling, g = el._mtu;
     if (!h?.classList.contains('chead') || !g) return;
     h.querySelectorAll('.kv, .hvt, .kvx').forEach((n) => n.remove());
-    const cur = new Map(el._hov ? g.vals.get(el._hov.start) || [] : []);
+    const cur = new Map((el._hov ? g.vals.get(el._hov.start) || [] : []).map((r) => [r.name, r.text]));
     const ct = h.querySelector('.ct');
     if (!ct) return;
     // Slot widths are measured once per render (g is rebuilt by plot()).
@@ -478,7 +457,7 @@
       parent.append(n);
     };
     const names = new Map();  // series -> all its values of the day
-    g.vals.forEach((rows) => rows.forEach(([name, text]) => { if (!names.has(name)) names.set(name, new Set()); names.get(name).add(text); }));
+    g.vals.forEach((rows) => rows.forEach(({ name, text }) => { if (!names.has(name)) names.set(name, new Set()); names.get(name).add(text); }));
     span('hvt', ct, el._hov ? mtuLabel(el._hov.start, g.fine).replace(/^.*?(\d{2}:\d{2}–\d{2}:\d{2}).*$/, '$1') : '', ['00:00–00:00', '23:45–00:00'], 'hvt');
     const keyed = new Set();
     h.querySelectorAll('.key[data-name]').forEach((k) => {
@@ -490,55 +469,71 @@
       if (!keyed.has(name)) span('kvx', ct, cur.has(name) ? `${name} ${cur.get(name)}` : '', [...widest].map((t) => `${name} ${t}`), `kvx|${name}`);
     });
   }
-  function showMtu(el, start, box) {
-    if (el._hov?.start === start) return;
-    el._hov = { start };
-    drawBand(el);
-    if (TOUCH) headValues(el);
-    else if (box) Plotly.Fx.hover(el, { xval: start });
+  // Mouse: the box beside the shaded MTU, right of it unless there is no
+  // room; at the cursor's height in the hovered chart, centred in partners.
+  function drawTip(el) {
+    let tip = el.querySelector(':scope > .mtu-tip');
+    const fl = el._fullLayout, g = el._mtu;
+    if (!el._hov || !fl || !g) { tip?.remove(); return; }
+    if (!tip) { tip = Object.assign(document.createElement('div'), { className: 'mtu-tip' }); el.append(tip); }
+    const { start, y } = el._hov;
+    tip.innerHTML = `<b>${esc(mtuLabel(start, g.fine))}</b>` + (g.vals.get(start) || []).map((r) =>
+      `<span class="sw">${swatch(r.sw)}</span><span>${esc(r.name)}</span><span class="v">${esc(r.text)}</span>`).join('');
+    const xa = fl.xaxis, sz = fl._size, w = tip.offsetWidth, h = tip.offsetHeight;
+    const x0 = xa._offset + xa.c2p(start), x1 = xa._offset + xa.c2p(start + g.fine);
+    let left = x1 + 10;
+    if (left + w > el.clientWidth - 2) left = x0 - 10 - w;
+    const top = Math.min(Math.max((y ?? sz.t + sz.h / 2) - h / 2, 0), Math.max(sz.t + sz.h - h, 0));
+    Object.assign(tip.style, { left: `${Math.max(left, 0)}px`, top: `${top}px` });
   }
-  function hideMtu(el, box) {
+  function showMtu(el, start, y) {
+    if (el._hov?.start === start && el._hov.y === y) return;
+    el._hov = { start, y };
+    drawBand(el);
+    if (TOUCH) headValues(el); else drawTip(el);
+  }
+  function hideMtu(el) {
     if (!el._hov) return;
     el._hov = null;
     drawBand(el);
-    if (TOUCH) headValues(el);
-    else if (box) Plotly.Fx.unhover(el);
+    if (TOUCH) headValues(el); else drawTip(el);
   }
   // The hovered MTU in el and in the other charts of its panel. A partner
   // shows its own MTU that contains `start`; none there, nothing shown.
-  function showGroup(el, start) {
-    showMtu(el, start, false);
+  function showGroup(el, start, y) {
+    showMtu(el, start, y);
     groupOf(el.id).forEach((o) => {
       const p = $(o);
       if (o === el.id || !p?._mtu || !p._fullLayout) return;
       const s = mtuAt(p._mtu, start);
-      if (s === null) hideMtu(p, true); else showMtu(p, s, true);
+      if (s === null) hideMtu(p); else showMtu(p, s);
     });
   }
   function hideGroup(el) {
-    hideMtu(el, false);
-    groupOf(el.id).forEach((o) => { if (o !== el.id && $(o)?._fullLayout) hideMtu($(o), true); });
+    groupOf(el.id).forEach((o) => { if ($(o)) hideMtu($(o)); });
   }
-  // Plotly hovers the point nearest to the cursor. Before it does, the hover
-  // is pointed at the start of the MTU under the cursor (xval), so the whole
-  // step [t, t+step) shows MTU t. Outside every MTU (a gap, after the last
-  // value) there is no tooltip. Calls without a mouse position pass through.
-  function snapHover(el) {
+  function bindHover(el) {
     if (TOUCH) { scrubber(el); return; }
-    if (el.dataset.snap || !el.on) return;
-    el.dataset.snap = '1';
-    el.on('plotly_beforehover', (evt) => {
-      const drag = el.querySelector('.nsewdrag');
-      if (!el._mtu || !drag || !evt || typeof evt.clientX !== 'number') return undefined;
-      const start = mtuAt(el._mtu, el._fullLayout.xaxis.p2c(evt.clientX - drag.getBoundingClientRect().left));
-      if (start === null) { Plotly.Fx.unhover(el); hideGroup(el); return false; }
-      evt.xval = start;
-      showGroup(el, start);
-      return undefined;
-    });
-    el.on('plotly_unhover', () => hideGroup(el));
-    // A redraw (refresh, zoom, resize) moves the axes: place the band again.
-    el.on('plotly_afterplot', () => drawBand(el));
+    // DOM listeners survive Plotly.purge (same element), Plotly's (el.on) do not.
+    if (!el._mouseBound) {
+      el._mouseBound = true;
+      el.addEventListener('mousemove', (e) => {
+        const drag = el.querySelector('.nsewdrag');
+        // no hover while a zoom box is dragged or outside the plot area
+        if (e.buttons || !drag || !el._mtu || !el._fullLayout) { hideGroup(el); return; }
+        const r = drag.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) { hideGroup(el); return; }
+        const start = mtuAt(el._mtu, el._fullLayout.xaxis.p2c(e.clientX - r.left));
+        if (start === null) hideGroup(el);
+        else showGroup(el, start, e.clientY - el.getBoundingClientRect().top);
+      });
+      el.addEventListener('mouseleave', () => hideGroup(el));
+    }
+    // A redraw (refresh, zoom, resize) moves the axes: place band and box again.
+    if (!el.dataset.snap && el.on) {
+      el.dataset.snap = '1';
+      el.on('plotly_afterplot', () => { drawBand(el); drawTip(el); });
+    }
   }
   // Touch: a transparent layer over the plot area takes the finger, so
   // Plotly neither zooms nor shows its box there. touch-action: pan-y
@@ -570,7 +565,7 @@
   // Touch: a tap outside the charts clears the hovered MTU everywhere.
   if (TOUCH) document.addEventListener('pointerdown', (e) => {
     if (e.target.closest?.('.scrub')) return;
-    SYNC.flat().concat(['chFlow', 'chOut']).forEach((id) => { const el = $(id); if (el?._hov) hideMtu(el, false); });
+    SYNC.flat().concat(['chFlow', 'chOut']).forEach((id) => { const el = $(id); if (el?._hov) hideMtu(el); });
   });
   function syncZoom(el) {
     if (el.dataset.sync || !el.on) return;
