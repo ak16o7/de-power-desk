@@ -19,6 +19,13 @@ Demo Website: https://de-power-desk.onrender.com/
 
 Die Markierung „bullish/bearish“ ist eine einfache Desk-Heuristik: EE-Abweichung ab ±300 MW, Residuallast ab ±500 MW, Kraftwerks-Δ ab ±300 MW. Sie ist keine Handelsempfehlung.
 
+## v5.8.4: Viertelstunde als Zeitraum, gekoppelter Hover, Werte am Handy
+
+- **Zeitraum statt Zeitpunkt:** Der Tooltip nennt die Lieferviertelstunde, z. B. „30.11., 13:00–13:15 MEZ“, wie ENTSO-E und EPEX.
+- **Markierung:** Die Viertelstunde unter der Maus ist als schmales Band hinterlegt, statt mit einer gestrichelten Linie markiert.
+- **Gekoppelt:** Diagramme eines Panels zeigen dieselbe Viertelstunde: Residuallast und Abweichung, Last und Abweichung, Systembilanz, reBAP und Regelenergie. Hat ein Diagramm dort keinen Wert, bleibt es leer.
+- **Handy (Touchscreen):** Keine schwebende Box mehr. Tippen oder seitlich wischen zeigt Zeitraum und Werte im Kopf des Diagramms an den Legendeneinträgen; senkrecht wischen scrollt die Seite. Die Plätze für die Werte sind immer reserviert, das Diagramm verrutscht nicht. Tippen außerhalb blendet die Werte aus. Zoomen per Ziehen gibt es am Handy dafür nicht mehr.
+
 ## v5.8.3: Hover-Linie am Anfang der Viertelstunde
 
 - **Hover:** Linie und Box stehen wieder am Anfang der Viertelstunde, nicht in ihrer Mitte. Der Tooltip zeigt weiter die Viertelstunde unter der Maus, auf der ganzen Stufe.

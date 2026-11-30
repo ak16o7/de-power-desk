@@ -157,6 +157,11 @@
     // MEZ/MESZ (CET/CEST) suffix keeps the repeated hour on the DST fall-back day unambiguous.
     return d.toLocaleString(LOCALE(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Berlin', timeZoneName: 'short' });
   };
+  // An MTU as its delivery interval, like ENTSO-E and EPEX write it: "30.11., 14:00–14:15 MEZ".
+  const mtuLabel = (ms, step) => {
+    const e = berlinParts(new Date(ms + step));
+    return berlinLabel(utcX(ms)).replace(/(\d{2}:\d{2})/, `$1–${e.hour}:${e.minute}`);
+  };
   // Every full `stepH` hours of the selected Berlin delivery day, as UTC x values.
   function timeTicks(day, stepH) {
     const [y, m, dd] = day.split('-').map(Number);
@@ -231,20 +236,23 @@
       const starts = new Set();
       a.series.forEach((r) => r.pts.forEach((p) => { for (let m = p.ms; m < p.ms + r.step; m += a.fine) starts.add(m); }));
       const grid = [...starts].sort((u, v) => u - v);
-      const x = [], y = [], customdata = [];
+      const x = [], y = [], customdata = [], vals = [];
       grid.forEach((m) => {
-        const rows = [`<b>${berlinLabel(utcX(m))}</b>`];
+        const rows = [`<b>${mtuLabel(m, a.fine)}</b>`], v = [];
         let yv = null;
         a.series.forEach((r) => {
           const p = pointAt(r, m);
           if (!p) return;
           if (yv === null) yv = r.t.y[p.i];
-          if (r.shown) rows.push(`<span style="color:${r.color}">━</span> ${esc(r.t.name)}: ${esc(hoverValue(r.t, p.i))}`);
+          if (!r.shown) return;
+          const text = hoverValue(r.t, p.i);
+          rows.push(`<span style="color:${r.color}">━</span> ${esc(r.t.name)}: ${esc(text)}`);
+          v.push([r.t.name, text]);
         });
-        x.push(utcX(m)); y.push(yv); customdata.push(rows.join('<br>'));
+        x.push(utcX(m)); y.push(yv); customdata.push(rows.join('<br>')); vals.push(v);
       });
       return { type: 'scatter', mode: 'markers', x, y, customdata, yaxis: axis, name: '', showlegend: false,
-        meta: { mtu: grid, fine: a.fine },
+        meta: { mtu: grid, fine: a.fine, vals },
         marker: { opacity: 0, size: 1 }, hovertemplate: '%{customdata}<extra></extra>' };
     });
     // Plotly ignores hoverinfo when a hovertemplate is set, so drop the template (hoverValue has read it).
@@ -293,7 +301,7 @@
       hovermode: 'x unified',
       hoverlabel: { bgcolor: cssVar('--surface-2'), bordercolor: cssVar('--line'), font: { color: cssVar('--text') } },
       barcornerradius: 2,
-      xaxis: { type: 'date', tickformat: '%H:%M', hoverformat: '%d.%m. %H:%M', gridcolor: grid, linecolor: grid, zeroline: false, color: muted },
+      xaxis: { type: 'date', tickformat: '%H:%M', hoverformat: '%d.%m. %H:%M', gridcolor: grid, linecolor: grid, zeroline: false, color: muted, showspikes: false },
       yaxis: { gridcolor: grid, zerolinecolor: cssVar('--line'), ticksuffix: '', color: muted, separatethousands: true, tickformat: ',.0f', fixedrange: true },
       separators: lang() === 'en' ? '.,' : ',.',
     }, extra);
@@ -356,6 +364,7 @@
       if (window.Plotly) Plotly.purge(el);
       delete el.dataset.sync;
       delete el.dataset.snap;
+      el._hov = null;
       el.innerHTML = `<div class="empty">${tr('noData')}</div>`;
       return;
     }
@@ -378,8 +387,10 @@
     if (!xLabels) layout.margin = Object.assign({}, m, { b: 6 });
     const all = withBerlinTime(traces);
     const grids = all.filter((t) => t.meta?.mtu);
-    el._mtu = grids.length ? { starts: [...new Set(grids.flatMap((t) => t.meta.mtu))].sort((u, v) => u - v),
-      fine: Math.min(...grids.map((t) => t.meta.fine)) } : null;
+    const vals = new Map();
+    grids.forEach((t) => t.meta.mtu.forEach((m, i) => vals.set(m, [...(vals.get(m) || []), ...t.meta.vals[i]])));
+    el._mtu = grids.length ? { starts: [...vals.keys()].sort((u, v) => u - v),
+      fine: Math.min(...grids.map((t) => t.meta.fine)), vals } : null;
     Plotly.react(el, all, layout, PLOT_CFG).then(() => { syncZoom(el); snapHover(el); });
   }
   const NARROW_PX = 560;
@@ -402,27 +413,165 @@
   const SYNC = [['chRes', 'chResDiff'], ['chLoad', 'chLoadDiff'], ['chSys', 'chRebap', 'chReg']];
   const groupOf = (id) => SYNC.find((g) => g.includes(id)) || [id];
   let syncing = false;
+  // ---------- hover ----------
+  // One MTU is hovered at a time per panel: the one under the cursor (or
+  // finger). It is shaded in every chart of the panel. With a mouse each
+  // chart shows its Plotly box; on touch screens there is no box (it would
+  // sit under the finger): the values appear in the chart heads instead,
+  // like a live legend. A horizontal drag scrubs, a vertical one scrolls.
+  const TOUCH = window.matchMedia?.('(hover: none)').matches ?? false;
+  // Start of the MTU of grid g that contains ms, or null (gap, outside).
+  function mtuAt(g, ms) {
+    if (!g || !Number.isFinite(ms)) return null;
+    let lo = 0, hi = g.starts.length - 1, start = null;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (g.starts[mid] <= ms) { start = g.starts[mid]; lo = mid + 1; } else hi = mid - 1;
+    }
+    return start !== null && ms < start + g.fine ? start : null;
+  }
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  // A quiet band over [start, start+fine), behind the data.
+  function drawBand(el) {
+    const fl = el._fullLayout, layer = el.querySelector('.main-svg .cartesianlayer');
+    let r = el.querySelector('rect.mtu-band');
+    if (!el._hov || !fl || !layer) { r?.remove(); return; }
+    const xa = fl.xaxis, ya = fl.yaxis;
+    const x0 = Math.max(0, xa.c2p(el._hov.start)), x1 = Math.min(xa._length, xa.c2p(el._hov.start + el._mtu.fine));
+    if (!(x1 > x0)) { r?.remove(); return; }
+    if (!r) { r = document.createElementNS(SVGNS, 'rect'); r.setAttribute('class', 'mtu-band'); }
+    if (r.parentNode !== layer || layer.firstChild !== r) layer.insertBefore(r, layer.firstChild);
+    // At phone width an MTU is ~3 px: keep it visible.
+    const w = Math.max(x1 - x0, 2);
+    r.setAttribute('x', xa._offset + x0); r.setAttribute('y', ya._offset);
+    r.setAttribute('width', w); r.setAttribute('height', ya._length);
+    r.classList.toggle('thin', x1 - x0 < 6);
+  }
+  // Live legend (touch): interval next to the title, each series' value at
+  // its key; a series without a key (e.g. reBAP) next to the interval. The
+  // slots are always there, as wide as their widest value of the day, so
+  // the head never reflows and the chart does not move under the finger.
+  // Widest of `texts` as rendered in a slot of class cls under parent (hidden probe).
+  function slotPx(parent, cls, texts) {
+    const m = Object.assign(document.createElement('span'), { className: cls });
+    m.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;min-width:0';
+    parent.append(m);
+    let w = 0;
+    for (const t of texts) { m.textContent = t; w = Math.max(w, m.getBoundingClientRect().width); }
+    m.remove();
+    return Math.ceil(w) + 1;
+  }
+  function headValues(el) {
+    const h = el.previousElementSibling, g = el._mtu;
+    if (!h?.classList.contains('chead') || !g) return;
+    h.querySelectorAll('.kv, .hvt, .kvx').forEach((n) => n.remove());
+    const cur = new Map(el._hov ? g.vals.get(el._hov.start) || [] : []);
+    const ct = h.querySelector('.ct');
+    if (!ct) return;
+    // Slot widths are measured once per render (g is rebuilt by plot()).
+    const widths = (g.slotPx ||= new Map());
+    const span = (cls, parent, text, texts, key) => {
+      if (!widths.has(key)) widths.set(key, slotPx(parent, cls, texts));
+      // an empty slot keeps its line height (no-break space), else its row would collapse
+      const n = Object.assign(document.createElement('span'), { className: cls, textContent: text || '\u00a0' });
+      n.style.minWidth = `${widths.get(key)}px`;
+      parent.append(n);
+    };
+    const names = new Map();  // series -> all its values of the day
+    g.vals.forEach((rows) => rows.forEach(([name, text]) => { if (!names.has(name)) names.set(name, new Set()); names.get(name).add(text); }));
+    span('hvt', ct, el._hov ? mtuLabel(el._hov.start, g.fine).replace(/^.*?(\d{2}:\d{2}–\d{2}:\d{2}).*$/, '$1') : '', ['00:00–00:00', '23:45–00:00'], 'hvt');
+    const keyed = new Set();
+    h.querySelectorAll('.key[data-name]').forEach((k) => {
+      const name = k.dataset.name;
+      keyed.add(name);
+      if (names.has(name)) span('kv', k, cur.get(name) ?? '', names.get(name), `kv|${name}`);
+    });
+    names.forEach((widest, name) => {
+      if (!keyed.has(name)) span('kvx', ct, cur.has(name) ? `${name} ${cur.get(name)}` : '', [...widest].map((t) => `${name} ${t}`), `kvx|${name}`);
+    });
+  }
+  function showMtu(el, start, box) {
+    if (el._hov?.start === start) return;
+    el._hov = { start };
+    drawBand(el);
+    if (TOUCH) headValues(el);
+    else if (box) Plotly.Fx.hover(el, { xval: start });
+  }
+  function hideMtu(el, box) {
+    if (!el._hov) return;
+    el._hov = null;
+    drawBand(el);
+    if (TOUCH) headValues(el);
+    else if (box) Plotly.Fx.unhover(el);
+  }
+  // The hovered MTU in el and in the other charts of its panel. A partner
+  // shows its own MTU that contains `start`; none there, nothing shown.
+  function showGroup(el, start) {
+    showMtu(el, start, false);
+    groupOf(el.id).forEach((o) => {
+      const p = $(o);
+      if (o === el.id || !p?._mtu || !p._fullLayout) return;
+      const s = mtuAt(p._mtu, start);
+      if (s === null) hideMtu(p, true); else showMtu(p, s, true);
+    });
+  }
+  function hideGroup(el) {
+    hideMtu(el, false);
+    groupOf(el.id).forEach((o) => { if (o !== el.id && $(o)?._fullLayout) hideMtu($(o), true); });
+  }
   // Plotly hovers the point nearest to the cursor. Before it does, the hover
   // is pointed at the start of the MTU under the cursor (xval), so the whole
   // step [t, t+step) shows MTU t. Outside every MTU (a gap, after the last
   // value) there is no tooltip. Calls without a mouse position pass through.
   function snapHover(el) {
+    if (TOUCH) { scrubber(el); return; }
     if (el.dataset.snap || !el.on) return;
     el.dataset.snap = '1';
     el.on('plotly_beforehover', (evt) => {
-      const g = el._mtu, drag = el.querySelector('.nsewdrag');
-      if (!g || !drag || !evt || typeof evt.clientX !== 'number') return undefined;
-      const ms = el._fullLayout.xaxis.p2c(evt.clientX - drag.getBoundingClientRect().left);
-      let lo = 0, hi = g.starts.length - 1, start = null;
-      while (lo <= hi) {
-        const mid = (lo + hi) >> 1;
-        if (g.starts[mid] <= ms) { start = g.starts[mid]; lo = mid + 1; } else hi = mid - 1;
-      }
-      if (start === null || ms >= start + g.fine) { Plotly.Fx.unhover(el); return false; }
+      const drag = el.querySelector('.nsewdrag');
+      if (!el._mtu || !drag || !evt || typeof evt.clientX !== 'number') return undefined;
+      const start = mtuAt(el._mtu, el._fullLayout.xaxis.p2c(evt.clientX - drag.getBoundingClientRect().left));
+      if (start === null) { Plotly.Fx.unhover(el); hideGroup(el); return false; }
       evt.xval = start;
+      showGroup(el, start);
       return undefined;
     });
+    el.on('plotly_unhover', () => hideGroup(el));
+    // A redraw (refresh, zoom, resize) moves the axes: place the band again.
+    el.on('plotly_afterplot', () => drawBand(el));
   }
+  // Touch: a transparent layer over the plot area takes the finger, so
+  // Plotly neither zooms nor shows its box there. touch-action: pan-y
+  // leaves vertical swipes to the page.
+  function scrubber(el) {
+    const place = () => {
+      const fl = el._fullLayout;
+      let ov = el.querySelector(':scope > .scrub');
+      if (!fl) return;
+      if (!ov) {
+        ov = document.createElement('div');
+        ov.className = 'scrub';
+        const at = (e) => {
+          const start = mtuAt(el._mtu, el._fullLayout.xaxis.p2c(e.clientX - ov.getBoundingClientRect().left));
+          if (start === null) hideGroup(el); else showGroup(el, start);
+        };
+        ov.addEventListener('pointerdown', at);
+        ov.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse' || e.buttons) at(e); });
+        el.append(ov);
+      }
+      const sz = fl._size;
+      Object.assign(ov.style, { left: `${sz.l}px`, top: `${sz.t}px`, width: `${sz.w}px`, height: `${sz.h}px` });
+      drawBand(el);
+      headValues(el);  // the head is rebuilt on every render
+    };
+    place();
+    if (!el.dataset.snap && el.on) { el.dataset.snap = '1'; el.on('plotly_afterplot', place); }
+  }
+  // Touch: a tap outside the charts clears the hovered MTU everywhere.
+  if (TOUCH) document.addEventListener('pointerdown', (e) => {
+    if (e.target.closest?.('.scrub')) return;
+    SYNC.flat().concat(['chFlow', 'chOut']).forEach((id) => { const el = $(id); if (el?._hov) hideMtu(el, false); });
+  });
   function syncZoom(el) {
     if (el.dataset.sync || !el.on) return;
     el.dataset.sync = '1';
@@ -465,7 +614,7 @@
     }
     const hidden = state.hidden[id] || new Set();
     const key = (k) => (k.toggle === false
-      ? `<span class="key">${swatch(k)}${esc(k.name)}</span>`
+      ? `<span class="key" data-name="${esc(k.name)}">${swatch(k)}${esc(k.name)}</span>`
       : `<button type="button" class="key" data-chart="${id}" data-name="${esc(k.name)}" aria-pressed="${!hidden.has(k.name)}" title="${tr('toggleKey')}">${swatch(k)}${esc(k.name)}</button>`);
     h.innerHTML = `<div class="ct"><b>${esc(title)}</b>${note ? `<span>${note}</span>` : ''}</div>`
       + (keys.length ? `<div class="ck">${keys.map(key).join('')}</div>` : '');

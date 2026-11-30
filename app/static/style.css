@@ -107,7 +107,13 @@ html:not([lang="en"]) [data-lang="en"],html[lang="en"] [data-lang="de"]{display:
 .seg button[aria-pressed=true]{background:var(--surface-2);color:var(--text);font-weight:700}
 /* Charts: one HTML head per chart (title, unit, keys), then the plot.
    Heights include the x-axis band; only the last chart of a panel shows it. */
-.chart{height:300px}
+.chart{height:300px;position:relative}
+/* hovered MTU: shaded band behind the data; touch: scrub layer and live legend */
+.mtu-band{fill:var(--text);fill-opacity:.07;pointer-events:none}
+.mtu-band.thin{fill-opacity:.22}
+.chart .scrub{position:absolute;z-index:2;touch-action:pan-y;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+.chead .ct .hvt,.chead .ct .kvx{display:inline-block;color:var(--text);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.key .kv{display:inline-block;color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
 #chRes,#chLoad{height:240px}
 #chResDiff,#chLoadDiff{height:150px}
 #chFlow{height:300px}
