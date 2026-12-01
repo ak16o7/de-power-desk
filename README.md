@@ -1,6 +1,6 @@
 # DE Power Desk
 
-[![tests](https://github.com/ak16o7/de-power-desk/actions/workflows/tests.yml/badge.svg)](https://github.com/ak16o7/de-power-desk/actions/workflows/tests.yml)
+[![tests](https://img.shields.io/github/actions/workflow/status/ak16o7/de-power-desk/tests.yml?branch=main&label=tests)](https://github.com/ak16o7/de-power-desk/actions/workflows/tests.yml)
 [![live](https://img.shields.io/badge/live-de--power--desk.onrender.com-2a78d6)](https://de-power-desk.onrender.com/)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
