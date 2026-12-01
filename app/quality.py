@@ -63,6 +63,9 @@ def panel_quality(panel, data):
         complete=present('RES Actual') and present('RES Forecast')
     elif panel=='load':
         complete=all(present(k) for k in ('Load Actual','Load Forecast','Residual Load Actual','Residual Load Forecast','Residual Load Surprise'))
+    elif panel=='balancing' and data.get('mode')=='ntp':
+        complete=data.get('sources',{}).get('NTP',{}).get('state')=='ok' and present('System balance MW') and present('aFRR net DE') \
+            and any(present(k) for k in ('Imbalance price','Imbalance price long','Imbalance price short'))
     elif panel=='balancing':
         src=data.get('sources',{})
         activation_ok=src.get('NTP',{}).get('state')=='ok' or src.get('12.3.E',{}).get('state')=='ok'

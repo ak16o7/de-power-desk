@@ -47,11 +47,13 @@ class SystembilanzPanelTests(unittest.TestCase):
 
     def test_one_unit_and_nrv_only_in_the_regelenergie_chart(self):
         f = self.render_sys()
-        self.assertIn('q.v * 4', f)                           # A86 MWh per 15 min -> MW
+        self.assertIn('q.v * 4', f)                           # ENTSO-E fallback: A86 MWh per 15 min -> MW
+        self.assertIn("s['System balance MW']", f)            # v5.8.8: -NRV-Saldo in MW from netztransparenz
         self.assertNotIn('(MWh)', f)
         # v5.7: NRV-Saldo is back, next to aFRR/mFRR (same German sign: + = hochregeln)
         self.assertIn("lk(tr('nrv'), cN, 'dot')", f)
-        self.assertIn("head('chSys', tr('sysTitle'), tr('sysNote')", f)
+        self.assertIn("head('chSys', tr('sysTitle'), tr(ntpMode ? 'sysNoteNtp' : 'sysNote')", f)
+        self.assertIn("sysNoteNtp: ['MW · + lang, − kurz · = −NRV-Saldo', 'MW · + long, − short · = −NRV balance']", self.js)
         self.assertIn("head('chReg', tr('regTitle'), tr('regNote')", f)
         for pair in ("sysNote: ['MW · + lang, − kurz', 'MW · + long, − short']", "regNote: ['MW · + = hochregeln (System kurz)', 'MW · + = upward regulation (system short)']"):
             self.assertIn(pair, self.js)
@@ -60,6 +62,7 @@ class SystembilanzPanelTests(unittest.TestCase):
         p = re.search(r'<h2><span data-lang="de">Systembilanz, reBAP &amp; Regelenergie</span>.*?</h2>\s*<p><span data-lang="de">(.*?)</span>', self.html, re.S).group(1)
         self.assertLess(len(p), 140)
         self.assertNotIn('RZ-Saldo', p)
+        self.assertNotIn('ENTSO-E', p)                       # v5.8.8: ENTSO-E is only the fallback
         self.assertIn('<details class="method" id="methSys">', self.html)
         self.assertIn('id="srcSysAll"', self.html)
         # only problems as chips; the English 'nur Reserve' chip is gone

@@ -53,6 +53,12 @@
     fromNrvTitle: ['Wert der Netzbetreiber (netztransparenz.de); der offizielle ENTSO-E-Wert folgt', 'TSO figure (netztransparenz.de); the official ENTSO-E value follows'],
     fromA86Title: ['offizieller ENTSO-E-Wert (A86)', 'official ENTSO-E value (A86)'],
     h1Nowcast: ['letzte Stunde inkl. vorläufiger Viertelstunden', 'last hour incl. preliminary quarter-hours'], h1A86: ['letzte Stunde aus A86', 'last hour from A86'],
+    operational: ['betrieblich', 'operational'], settled: ['abgerechnet', 'settled'], partlySettled: ['teils abgerechnet', 'partly settled'],
+    operationalTitle: ['Betriebliche Werte der Netzbetreiber (netztransparenz.de); qualitätsgesicherte folgen nach etwa zwei Wochen', "TSOs' operational values (netztransparenz.de); quality-assured values follow after about two weeks"],
+    settledTitle: ['Qualitätsgesicherte Werte der Netzbetreiber (netztransparenz.de)', "TSOs' quality-assured values (netztransparenz.de)"],
+    // Panel description without netztransparenz (the page carries the netztransparenz one).
+    sysLedeEntsoe: ['Deutschland gesamt, je Viertelstunde, aus ENTSO-E (ohne Zugang zu netztransparenz.de). Bis zur Abrechnung vorläufig, der reBAP geschätzt.',
+      'Germany as a whole, per quarter-hour, from ENTSO-E (no access to netztransparenz.de). Preliminary until settlement, the reBAP estimated.'],
     // chart heads and keys
     actual: ['Ist', 'Actual'], dayAhead: ['Day-Ahead', 'Day-ahead'], id0800: ['Intraday 08:00', 'Intraday 08:00'], latest: ['laufend', 'latest'],
     techRES: ['Wind und Solar', 'Wind and solar'], resDevTitle: ['Abweichung Ist − Day-Ahead', 'Error: actual − day-ahead'],
@@ -64,7 +70,10 @@
     netImportAll: ['Netto-Import, alle Grenzen', 'Net import, all borders'], border: ['Grenze {b}', 'Border {b}'], flowNote: ['MW · + Import, − Export', 'MW · + import, − export'],
     outTitle: ['Nicht verfügbare Leistung', 'Unavailable capacity'],
     sysTitle: ['Systembilanz', 'System balance'], sysNote: ['MW · + lang, − kurz', 'MW · + long, − short'],
+    sysNoteNtp: ['MW · + lang, − kurz · = −NRV-Saldo', 'MW · + long, − short · = −NRV balance'],
     priceDual: ['Ausgleichsenergiepreis', 'Imbalance price'], priceEst: [' · Schätzung der Netzbetreiber, Abrechnung folgt', ' · TSO estimate, settled price follows'],
+    priceEstNtp: [' · Schätzung der Netzbetreiber (AEP-Schätzer)', ' · TSO estimate (AEP-Schätzer)'], priceSettled: [' · abgerechnet', ' · settled'],
+    priceMixed: [' · teils abgerechnet, sonst Schätzung', ' · partly settled, otherwise estimate'],
     priceLong: ['Preis lang', 'Price long'], priceShort: ['Preis kurz', 'Price short'],
     regTitle: ['Regelenergie', 'Balancing energy'], regNote: ['MW · + = hochregeln (System kurz)', 'MW · + = upward regulation (system short)'], nrv: ['NRV-Saldo', 'NRV balance'],
     // stat tiles
@@ -73,7 +82,7 @@
     actThrough: ['Ist-Daten bis', 'Actuals through'], lastComplete: ['zuletzt vollständig', 'last complete'],
     residNow: ['Residuallast jetzt', 'Residual load now'], loadFcErr: ['Lastprognosefehler', 'Load forecast error'], loadActMinusDaLong: ['Last Ist − Day-Ahead', 'load vs. day-ahead'],
     meanErr: ['Abweichung Ø', 'Mean error'], residSince0: ['Residuallast seit 00:00', 'residual, since 00:00'], peakLoad: ['Lastspitze', 'Peak load'],
-    sysNow: ['Systembilanz jetzt', 'System balance now'], rebapNow: ['reBAP jetzt', 'reBAP now'], estimate: ['Schätzung', 'estimate'], final: ['final', 'final'],
+    sysNow: ['Systembilanz jetzt', 'System balance now'], rebapNow: ['reBAP jetzt', 'reBAP now'], estimate: ['Schätzung', 'estimate'], final: ['abgerechnet', 'settled'],
     rebapToday: ['reBAP heute', 'reBAP today'], avgMaxMin: ['Ø / Max / Min €/MWh', 'avg / max / min €/MWh'], regNow: ['Regelenergie jetzt', 'Balancing energy now'],
     // tables
     thBorder: ['Grenze', 'Border'], thTotal: ['Gesamt', 'Total'], thNote: ['Hinweis', 'Note'], total: ['Summe', 'Total'],
@@ -175,6 +184,17 @@
     const e = berlinParts(new Date(ms + step));
     return berlinLabel(utcX(ms)).replace(/(\d{2}:\d{2})/, `$1–${e.hour}:${e.minute}`);
   };
+  // Start and end (ms) of the selected Berlin delivery day; 23 or 25 h on DST days.
+  function dayBounds(day) {
+    const [y, m, dd] = day.split('-').map(Number);
+    let lo = null;
+    for (let t = Date.UTC(y, m - 1, dd) - 3 * 3600e3; t <= Date.UTC(y, m - 1, dd) + 27 * 3600e3; t += 900e3) {
+      const p = berlinParts(new Date(t)), inDay = `${p.year}-${p.month}-${p.day}` === day;
+      if (inDay && lo === null) lo = t;
+      if (!inDay && lo !== null) return [lo, t];
+    }
+    return [lo, null];
+  }
   // Every full `stepH` hours of the selected Berlin delivery day, as UTC x values.
   function timeTicks(day, stepH) {
     const [y, m, dd] = day.split('-').map(Number);
@@ -333,7 +353,8 @@
       hovermode: false,  // hover is drawn by the hover section, not Plotly
       barcornerradius: 2,
       xaxis: { type: 'date', tickformat: '%H:%M', hoverformat: '%d.%m. %H:%M', gridcolor: grid, linecolor: grid, zeroline: false, color: muted },
-      yaxis: { gridcolor: grid, zerolinecolor: cssVar('--line'), ticksuffix: '', color: muted, separatethousands: true, tickformat: ',.0f', fixedrange: true },
+      // No fixed tick format: a narrow range (reBAP 188-190) would print 189 twice; 'none' keeps 20.000 instead of 20k.
+      yaxis: { gridcolor: grid, zerolinecolor: cssVar('--line'), ticksuffix: '', color: muted, separatethousands: true, exponentformat: 'none', fixedrange: true },
       separators: lang() === 'en' ? '.,' : ',.',
     }, extra);
   }
@@ -408,6 +429,14 @@
     const m = layout.margin || {};
     const plotW = (el.clientWidth || 800) - (m.l ?? 56) - (m.r ?? 12);
     const ticks = timeTicks(day, plotW < 240 ? 6 : plotW < 490 ? 4 : 2);
+    // Every chart shows the whole delivery day, so charts line up and a day
+    // that has just begun is not stretched over two quarter-hours. Data
+    // outside the day (none expected) would still be shown.
+    const [d0, d1] = dayBounds(day);
+    if (d0 !== null && d1 !== null) {
+      const r = range ? range.map((x) => Date.parse(`${x}Z`)) : [d0, d1];
+      range = [utcX(Math.min(r[0], d0)), utcX(Math.max(r[1], d1))];
+    }
     // A zoom (kept per chart group) survives the refreshes of the same day.
     const zoom = state.zoom[groupOf(id)[0]];
     if (zoom) range = zoom;
@@ -887,8 +916,14 @@
     const d = state.data.balancing;
     if (!d) return;
     const k = d.kpi || {}, s = d.series || {}, src = d.sources || {};
-    // Headline = freshest of A86 (x4) and −NRV-Saldo (same quantity);
-    // netztransparenz is usually 15–30 min ahead of the A86 German sum.
+    // netztransparenz (mode 'ntp'): system balance = −NRV-Saldo, reBAP =
+    // AEP-Schätzer until settled. Without it the ENTSO-E fallback: A86 (×4),
+    // extended by −NRV-Saldo where available, and A85.
+    const ntpMode = d.mode === 'ntp';
+    const lede = $('pSys').querySelector('.panel-head p');
+    lede.dataset.ntp ||= lede.innerHTML;
+    const ledeHtml = ntpMode ? lede.dataset.ntp : TXT.sysLedeEntsoe.map((t, i) => `<span data-lang="${i ? 'en' : 'de'}">${esc(t)}</span>`).join('');
+    if (lede.innerHTML !== ledeHtml) lede.innerHTML = ledeHtml;
     const nowState = k.system_now_state || k.imbalance_state;
     const short = nowState === 'deficit', long = nowState === 'surplus';
     const stateText = short ? tr('sysShort') : long ? tr('sysLong') : nowState === 'balanced' ? tr('balanced') : '—';
@@ -903,7 +938,15 @@
     const missing = (k.afrr_missing_areas || []).join(', ');
     const act = isNum(afrrNow) ? `aFRR <b>${sgn(afrrNow)}</b> MW${isNum(k.afrr_de_mw) ? '' : ` <span class="muted">(${tr('excl')} ${esc(missing)})</span>`}` : 'aFRR —';
     const officialMw = isNum(k.imbalance_volume_mwh) ? k.imbalance_volume_mwh * 4 : null;
-    setSig('sigSys', {
+    // Status of the balance figures: operational until settled (netztransparenz).
+    const balStatus = k.imbalance_status === 'final' ? tr('settled') : k.imbalance_status === 'mixed' ? tr('partlySettled') : tr('operational');
+    const balTitle = k.imbalance_status === 'final' ? tr('settledTitle') : tr('operationalTitle');
+    setSig('sigSys', ntpMode ? {
+      value: isNum(k.system_now_mw) ? `${sgn(k.system_now_mw)}<small>MW</small>` : '—',
+      sub: `${stateText} · ${prelim ? tr('rebapPrel') : 'reBAP'} <b>${fmt(price, NF2)}</b> €/MWh<br>${act} · mFRR <b>${sgn(mfrrNow)}</b> MW`,
+      foot: `<span>${mtu(k.system_now_as_of)}</span><span title="${balTitle}">${balStatus}</span><span>${tr('avg1h')} ${sgn(k.imbalance_1h_avg_mw)} MW</span>${deltas(k.system_now_changes)}`,
+      tag: short ? { cls: 'bull', text: tr('tagShort') } : long ? { cls: 'bear', text: tr('tagLong') } : null,
+    } : {
       value: isNum(k.system_now_mw) ? `${sgn(k.system_now_mw)}<small>MW</small>` : '—',
       sub: `${stateText} · ${prelim ? tr('rebapPrel') : 'reBAP'} <b>${fmt(price, NF2)}</b> €/MWh<br>${tr('officialAt', { t: hhmm(k.as_of) })}: <b>${sgn(officialMw)}</b> MW · ${act}`,
       foot: `<span>${mtu(k.system_now_as_of || k.as_of)}</span><span title="${fromNrv ? tr('fromNrvTitle') : tr('fromA86Title')}">${fromNrv ? tr('prelim') : tr('official')}</span><span title="${k.imbalance_nowcast_points ? tr('h1Nowcast') : tr('h1A86')}">${tr('avg1h')} ${sgn(k.imbalance_1h_avg_mw)} MW${k.imbalance_nowcast_points ? '*' : ''}</span>${deltas(k.system_now_changes || k.changes)}`,
@@ -914,9 +957,10 @@
     // 15 min × 4), + = long. The latest quarter-hours come from the TSOs'
     // own figure on netztransparenz until the A86 sum is complete.
     const toMw = (pts) => (pts || []).map((q) => ({ t: q.t, v: isNum(q.v) ? q.v * 4 : q.v }));
-    const nowcast = toMw(s['Net imbalance volume nowcast']);
+    const nowcast = ntpMode ? [] : toMw(s['Net imbalance volume nowcast']);
     const prelimSet = new Set(nowcast.map((q) => q.t));
-    const bal = bars([...toMw(s['Net imbalance volume']), ...nowcast], 'y', 'MW', [tr('tagLong'), tr('tagShort')], prelimSet);
+    const bal = ntpMode ? bars(s['System balance MW'], 'y', 'MW', [tr('tagLong'), tr('tagShort')])
+      : bars([...toMw(s['Net imbalance volume']), ...nowcast], 'y', 'MW', [tr('tagLong'), tr('tagShort')], prelimSet);
     const euro = { hovertemplate: '%{y:,.2f} €/MWh' };
     const cP = cssVar('--s2'), cA = cssVar('--s3'), cM = cssVar('--s4'), cN = cssVar('--text-2');
     const priceKeys = single ? [] : [lk(tr('priceLong'), cP), lk(tr('priceShort'), cM, 'dash')];
@@ -938,10 +982,12 @@
       shapes.push({ type: 'rect', layer: 'below', xref: 'x', yref: 'paper', x0: utcX(x0), x1: utcX(x1), y0: 0, y1: 1,
         fillcolor: cssVar('--line-soft'), opacity: 0.8, line: { width: 0 } });
     }
-    head('chSys', tr('sysTitle'), tr('sysNote'), [bk(tr('tagLong'), cssVar('--pos')), bk(tr('tagShort'), cssVar('--neg')),
+    head('chSys', tr('sysTitle'), tr(ntpMode ? 'sysNoteNtp' : 'sysNote'), [bk(tr('tagLong'), cssVar('--pos')), bk(tr('tagShort'), cssVar('--neg')),
       ...(nowcast.length ? [bk(tr('prelim'), cssVar('--muted'), 0.35)] : [])]);
     plot('chSys', bal, baseLayout({ shapes, bargap: 0.15 }), { xLabels: false, range });
-    head('chRebap', single ? 'reBAP' : tr('priceDual'), `€/MWh${prelim ? tr('priceEst') : ''}`, priceKeys);
+    const priceNote = !ntpMode ? (prelim ? tr('priceEst') : '') : k.price_status === 'final' ? tr('priceSettled')
+      : k.price_status === 'mixed' ? tr('priceMixed') : tr('priceEstNtp');
+    head('chRebap', single ? 'reBAP' : tr('priceDual'), `€/MWh${priceNote}`, priceKeys);
     plot('chRebap', priceTr, baseLayout(), { xLabels: false, range });
     head('chReg', tr('regTitle'), tr('regNote'), regKeys.filter((k, i) => (reg[i].x || []).length));
     plot('chReg', reg, baseLayout(), { range });
@@ -949,7 +995,7 @@
     const stateShort = short ? tr('tagShort') : long ? tr('tagLong') : nowState === 'balanced' ? tr('balanced') : '—';
     $('mSys').innerHTML = [
       metric(tr('sysNow'), isNum(k.system_now_mw) ? `${sgn(k.system_now_mw)} MW` : '—',
-        `${stateShort} · ${hhmm(k.system_now_as_of || k.as_of)} · ${fromNrv ? tr('prelim') : tr('official')}`),
+        `${stateShort} · ${hhmm(k.system_now_as_of || k.as_of)} · ${ntpMode ? balStatus : fromNrv ? tr('prelim') : tr('official')}`),
       metric(tr('rebapNow'), `${fmt(price, NF2)} €/MWh`, `${hhmm(k.price_as_of)} · ${prelim ? tr('estimate') : tr('final')}`),
       metric(tr('rebapToday'), `${fmt(k.day_avg_price_eur_mwh)} / ${fmt(k.day_max_price_eur_mwh)} / ${fmt(k.day_min_price_eur_mwh)}`, tr('avgMaxMin')),
       metric(tr('regNow'), isNum(afrrNow) ? `aFRR ${sgn(afrrNow)} MW` : '—',

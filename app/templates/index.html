@@ -116,7 +116,7 @@
       <div class="panel-head">
         <div>
           <h2><span data-lang="de">Last &amp; Residuallast</span><span data-lang="en">Load &amp; residual load</span></h2>
-          <p><span data-lang="de">Stromverbrauch und Residuallast (Last minus Wind und Solar) gegen die Day-Ahead-Prognose.</span><span data-lang="en">Power consumption and residual load (load minus wind and solar) against the day-ahead forecast.</span></p>
+          <p><span data-lang="de">Netzlast und Residuallast (Netzlast minus Wind und Solar) gegen die Day-Ahead-Prognose.</span><span data-lang="en">Grid load and residual load (load minus wind and solar) against the day-ahead forecast.</span></p>
         </div>
       </div>
       <div class="chead"></div><div class="chart" id="chLoad"></div>
@@ -171,7 +171,7 @@
       <div class="panel-head">
         <div>
           <h2><span data-lang="de">Kraftwerksverfügbarkeit</span><span data-lang="en">Power plant availability</span></h2>
-          <p><span data-lang="de">Nicht verfügbare Kraftwerksleistung laut Marktmeldungen (REMIT), Deutschland und Nachbarn.</span><span data-lang="en">Unavailable generation capacity from market notices (REMIT), Germany and neighbours.</span></p>
+          <p><span data-lang="de">Nicht verfügbare Kraftwerksleistung laut Nichtverfügbarkeitsmeldungen an ENTSO-E, für DE-LU, Frankreich, Niederlande und Belgien.</span><span data-lang="en">Unavailable generation capacity from unavailability notices on ENTSO-E, for DE-LU, France, the Netherlands and Belgium.</span></p>
         </div>
       </div>
       <div class="tablewrap"><table id="tZones"></table></div>
@@ -210,7 +210,7 @@
       <div class="panel-head">
         <div>
           <h2><span data-lang="de">Systembilanz, reBAP &amp; Regelenergie</span><span data-lang="en">System balance, reBAP &amp; balancing energy</span></h2>
-          <p><span data-lang="de">Deutschland gesamt, je Viertelstunde. Die jüngsten Balken sind vorläufig, bis der offizielle ENTSO-E-Wert vorliegt.</span><span data-lang="en">Germany as a whole, per quarter-hour. The latest bars are preliminary until the official ENTSO-E value is published.</span></p>
+          <p><span data-lang="de">Deutschland gesamt, je Viertelstunde, laut Netzbetreibern. Am Liefertag vorläufig, der reBAP geschätzt; abgerechnet nach etwa zwei Wochen.</span><span data-lang="en">Germany as a whole, per quarter-hour, from the TSOs. Preliminary on the delivery day, the reBAP estimated; settled after about two weeks.</span></p>
         </div>
       </div>
       <div class="chead"></div><div class="chart" id="chSys"></div>
@@ -221,18 +221,22 @@
       <details class="method" id="methSys">
         <summary><span data-lang="de">Quellen &amp; Methodik</span><span data-lang="en">Sources &amp; methodology</span></summary>
         <ul data-lang="de">
-          <li><b>Systembilanz:</b> Summe der vier deutschen Regelzonen aus ENTSO-E (A86), als mittlere Leistung je Viertelstunde (MWh × 4). Plus = System lang (Überdeckung), minus = System kurz (Unterdeckung).</li>
-          <li><b>Vorläufig:</b> Vollständig liegt die ENTSO-E-Summe im Median rund 30 Minuten nach Ende der Viertelstunde vor, an manchen Abenden erst nach über einer Stunde. Bis dahin kommen die fehlenden Regelzonen aus dem RZ-Saldo der Netzbetreiber auf netztransparenz.de (rund 15 Minuten), notfalls aus dem NRV-Saldo. Es ist dieselbe Größe: Im Abgleich 26.–28.09.2026 (267 Viertelstunden) wichen 262 höchstens 10 MW vom offiziellen Wert ab, meist 0 MW; fünf (Amprion) um 100–170 MW. Der offizielle Wert ersetzt den vorläufigen automatisch.</li>
-          <li><b>reBAP:</b> am selben Tag der Schätzer der Netzbetreiber (AEP-Schätzer). ENTSO-E (A85) veröffentlicht exakt dieselben Werte, zeitweise aber bis zu einer Stunde später; die jüngsten Viertelstunden kommen deshalb direkt von netztransparenz.de. Der abgerechnete Preis folgt Tage bis Wochen später.</li>
-          <li><b>NRV-Saldo:</b> Saldo des deutschen Netzregelverbunds, also der gesamte Regelbedarf (positiv = Unterdeckung, es muss hochgeregelt werden). Er entspricht der Systembilanz mit umgekehrtem Vorzeichen.</li>
-          <li><b>aFRR / mFRR:</b> tatsächlich aktivierte Regelenergie, Hochregeln minus Tiefregeln, für ganz Deutschland von netztransparenz.de. Ohne Zugang dort aus ENTSO-E, wo Amprion fehlt.</li>
+          <li><b>Quelle:</b> netztransparenz.de, die gemeinsame Plattform der vier Übertragungsnetzbetreiber. Dort erscheinen die Werte zuerst: NRV-Saldo und Regelenergie etwa 7 Minuten nach Ende der Viertelstunde, der reBAP-Schätzer etwa 21 Minuten danach (gemessen 30.11.2026).</li>
+          <li><b>Systembilanz:</b> NRV-Saldo mit umgekehrtem Vorzeichen, mittlere Leistung je Viertelstunde. Plus = System lang (Überdeckung), minus = System kurz (Unterdeckung).</li>
+          <li><b>Betrieblich / abgerechnet:</b> Am Liefertag sind alle Werte betrieblich. Die qualitätsgesicherten Werte erscheinen mehrmals im Monat, etwa zwei Wochen nach dem Liefertag, und ersetzen sie je Viertelstunde.</li>
+          <li><b>reBAP:</b> bis zur Abrechnung der Schätzer der Netzbetreiber (AEP-Schätzer), danach der abgerechnete reBAP. Die beiden weichen teils deutlich ab (10.11.2026: im Mittel 15,5 €/MWh, bis 224 €/MWh).</li>
+          <li><b>NRV-Saldo:</b> Saldo des deutschen Netzregelverbunds, also der gesamte Regelbedarf (positiv = Unterdeckung, es wird hochgeregelt).</li>
+          <li><b>aFRR / mFRR:</b> tatsächlich aktivierte Regelenergie, Hochregeln minus Tiefregeln, für ganz Deutschland.</li>
+          <li><b>Ohne netztransparenz-Zugang:</b> ENTSO-E (A86, A85, A24). Dort stehen dieselben Zahlen später: A86 × 4 = −NRV-Saldo (30.11.2026: im Mittel 1 MW Abweichung), A85 = AEP-Schätzer, der abgerechnete reBAP erst Wochen nach netztransparenz; in A24 fehlt Amprion.</li>
         </ul>
         <ul data-lang="en">
-          <li><b>System balance:</b> sum of the four German control areas from ENTSO-E (A86), as mean power per quarter-hour (MWh × 4). Plus = system long (surplus), minus = system short (deficit).</li>
-          <li><b>Preliminary:</b> the complete ENTSO-E sum arrives about 30 minutes after the end of the quarter-hour (median), on some evenings only after more than an hour. Until then the missing control areas come from the TSOs' area balances (RZ-Saldo) on netztransparenz.de (about 15 minutes), otherwise from the NRV balance. It is the same quantity: checked against the official value for 26–28 Sep 2026 (267 quarter-hours), 262 deviated by at most 10 MW, mostly 0 MW; five (Amprion) by 100–170 MW. The official value replaces the preliminary one automatically.</li>
-          <li><b>reBAP:</b> on the same day, the TSOs' estimate (AEP-Schätzer). ENTSO-E (A85) publishes exactly the same values, but at times up to an hour later, so the latest quarter-hours come directly from netztransparenz.de. The settled price follows days to weeks later.</li>
-          <li><b>NRV balance:</b> balance of the German grid control cooperation (Netzregelverbund), i.e. the total balancing need (positive = deficit, upward regulation needed). It equals the system balance with the opposite sign.</li>
-          <li><b>aFRR / mFRR:</b> balancing energy actually activated, upward minus downward, for all of Germany from netztransparenz.de. Without access there, from ENTSO-E, where Amprion is missing.</li>
+          <li><b>Source:</b> netztransparenz.de, the joint platform of the four transmission system operators. The figures appear there first: NRV balance and balancing energy about 7 minutes after the end of the quarter-hour, the reBAP estimate about 21 minutes after it (measured 30 Nov 2026).</li>
+          <li><b>System balance:</b> NRV balance with the opposite sign, mean power per quarter-hour. Plus = system long (surplus), minus = system short (deficit).</li>
+          <li><b>Operational / settled:</b> on the delivery day all values are operational. The quality-assured values are published several times a month, about two weeks after the delivery day, and replace them per quarter-hour.</li>
+          <li><b>reBAP:</b> the TSOs' estimate (AEP-Schätzer) until settlement, then the settled reBAP. The two can differ markedly (10 Nov 2026: 15.5 €/MWh on average, up to 224 €/MWh).</li>
+          <li><b>NRV balance:</b> balance of the German grid control cooperation (Netzregelverbund), i.e. the total balancing need (positive = deficit, upward regulation).</li>
+          <li><b>aFRR / mFRR:</b> balancing energy actually activated, upward minus downward, for all of Germany.</li>
+          <li><b>Without netztransparenz access:</b> ENTSO-E (A86, A85, A24). It carries the same figures, later: A86 × 4 = −NRV balance (30 Nov 2026: 1 MW apart on average), A85 = AEP-Schätzer, the settled reBAP only weeks after netztransparenz; A24 lacks Amprion.</li>
         </ul>
         <p class="muted" id="srcSysAll"></p>
       </details>
@@ -240,10 +244,10 @@
   </section>
 
   <footer>
-    <span data-lang="de">Quellen: <a href="https://transparency.entsoe.eu/" rel="noreferrer">ENTSO-E Transparency Platform</a>; optional <a href="https://www.netztransparenz.de/" rel="noreferrer">netztransparenz.de</a>.
-    Fehlende Daten werden nie als 0 dargestellt. Historische ENTSO-E-Daten können revidiert werden. Keine Handelsempfehlung.</span>
-    <span data-lang="en">Sources: <a href="https://transparency.entsoe.eu/" rel="noreferrer">ENTSO-E Transparency Platform</a>; optionally <a href="https://www.netztransparenz.de/" rel="noreferrer">netztransparenz.de</a>.
-    Missing data is never shown as 0. Historical ENTSO-E data may be revised. Not trading advice.</span>
+    <span data-lang="de">Quellen: <a href="https://transparency.entsoe.eu/" rel="noreferrer">ENTSO-E Transparency Platform</a>; Systembilanz, reBAP und Regelenergie von <a href="https://www.netztransparenz.de/" rel="noreferrer">netztransparenz.de</a>.
+    Fehlende Daten werden nie als 0 dargestellt. Historische Daten können revidiert werden. Keine Handelsempfehlung.</span>
+    <span data-lang="en">Sources: <a href="https://transparency.entsoe.eu/" rel="noreferrer">ENTSO-E Transparency Platform</a>; system balance, reBAP and balancing energy from <a href="https://www.netztransparenz.de/" rel="noreferrer">netztransparenz.de</a>.
+    Missing data is never shown as 0. Historical data may be revised. Not trading advice.</span>
     <span id="version"></span>
     <div class="copy">© <span id="year">2026</span> Kaan Akdere · DE Power Desk</div>
   </footer>
