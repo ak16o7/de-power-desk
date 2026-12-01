@@ -19,6 +19,14 @@ Demo Website: https://de-power-desk.onrender.com/
 
 Die Markierung „bullish/bearish“ ist eine einfache Desk-Heuristik: EE-Abweichung ab ±300 MW, Residuallast ab ±500 MW, Kraftwerks-Δ ab ±300 MW. Sie ist keine Handelsempfehlung.
 
+## v5.9.2: Physikalische Grenzflüsse alle 2 Minuten
+
+- Der Grenzfluss-Job läuft alle 2 statt 4 Minuten. Die physikalischen Flüsse (A11, 22 Abrufe) kommen bei jedem Lauf, die Gesamtfahrpläne (A09 A05) bei jedem zweiten (180 s im Cache; eine bis zu 60 s späte Antwort läuft trotzdem rechtzeitig ab), die Day-Ahead-Fahrpläne wie seit v5.9.1 stündlich. Ein Lauf ohne Fahrpläne: 22 Abrufe, 12–16 s.
+- Neue Grenzflüsse stehen damit im Schnitt etwa eine Minute früher auf der Seite. ENTSO-E selbst veröffentlicht sie 23–34 Minuten nach der Viertelstunde (gemessen 01.12.2026).
+- Kosten: rund 30.300 statt 22.300 ENTSO-E-Abrufe am Tag, solange die Seite wach ist (mit netztransparenz rund 36.000 ausgehende Abrufe). Spitze rund 80 Abrufe pro Minute bei 400 erlaubten (der Desk bremst bei 300). Speicher aller Jobs 72 MB von 512 MB; ein Grenzfluss-Lauf 0,15 s CPU (lokal gemessen).
+
+Tests: 2 neue in `tests/test_fixed_docs.py` (Fahrpläne jeder zweite Lauf, Fehler werden nicht wiederverwendet).
+
 ## v5.9.1: Schneller auf der Seite, mit weniger Abrufen
 
 Gemessen am 01.12.2026, 18:15–18:44, an der Live-Seite (5.9.0) gegen die Quellen selbst:
@@ -124,7 +132,7 @@ Geprüft am 01.12.2026: ENTSO-E veröffentlicht für Deutschland dieselben Zahle
 
 Gemessen am 30.11.2026 abends: Ein kompletter Durchlauf aller Panels dauerte 4–6 Minuten, fast nur Warten auf ENTSO-E (Systembilanz 70–100 s, Grenzflüsse 86–108 s, EE bis 108 s), aber unter 1 s Rechenzeit. Weil alles nacheinander lief, kam die Systembilanz statt alle 3 nur alle 5,4 Minuten, und die fünf kleinen netztransparenz-Abfragen (NRV-Saldo, aFRR/mFRR, AEP-Schätzer) warteten jedes Mal auf 34 ENTSO-E-Abfragen.
 
-- **Drei Spuren, je ein Thread:** netztransparenz allein (jede Minute), EE und Last (jede Minute seit v5.9.1, 3 ENTSO-E-Abfragen parallel), die großen ENTSO-E-Abrufe (Systembilanz-Dokumente alle 3, Grenzflüsse alle 4, Kraftwerke alle 10 Minuten, seit v5.9.1). Eine langsame ENTSO-E-Antwort hält keine andere Spur mehr auf.
+- **Drei Spuren, je ein Thread:** netztransparenz allein (jede Minute), EE und Last (jede Minute seit v5.9.1, 3 ENTSO-E-Abfragen parallel), die großen ENTSO-E-Abrufe (Systembilanz-Dokumente alle 3 Minuten, Grenzflüsse alle 2 seit v5.9.2, Kraftwerke alle 10 seit v5.9.1). Eine langsame ENTSO-E-Antwort hält keine andere Spur mehr auf.
 - **Systembilanz in zwei Teilen:** Der ENTSO-E-Teil und der netztransparenz-Teil werden getrennt abgerufen und gespeichert; das Panel entsteht aus dem jeweils neuesten Stand beider. Der Minuten-Abruf baut es nur neu, wenn netztransparenz neue Werte hat. Kein Teil kann den anderen auf einen älteren Stand zurücksetzen.
 - **Ergebnis (lokal, 30.11. 22:56–23:06):** netztransparenz alle 63 s, EE und Last alle ~2 min, Systembilanz-Dokumente alle 3–3,5 min; neue NRV-Werte standen spätestens gut eine Minute nach ihrer Veröffentlichung im Panel. Rechenzeit ~4 s in knapp 10 min (inkl. Start), Speicher ~125 MB.
 - **Last:** ENTSO-E rund 30 Abfragen pro Minute (Limit im Desk 300, ENTSO-E sperrt ab 400), netztransparenz 5 pro Minute (erlaubt sind 2 pro Sekunde und IP).

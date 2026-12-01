@@ -125,5 +125,40 @@ class ParallelTests(unittest.TestCase):
         self.assertLess(time.time() - t, 0.6)   # not 4 x 0.2 s
 
 
+class RecentDocTests(unittest.TestCase):
+    """Borders every 2 min: physical flows each run, total schedules every other run."""
+    def setUp(self):
+        m.CACHE.clear()
+        self.calls = []
+        self.p = patch.object(m, 'entsoe_request', side_effect=lambda p, s, e: (self.calls.append(p['documentType'] + '/' + p.get('contract_MarketAgreement.Type', '')), doc(s, e))[1])
+        self.p.start()
+
+    def tearDown(self):
+        self.p.stop()
+
+    def run_borders_once(self):
+        start, end, _ = m.day_bounds('2026-12-01')
+        for doc_type, contract in (('A11', None), ('A09', 'A05')):
+            m._one_flow(doc_type, 'FR', 'DE_LU', start, end, contract)
+
+    def test_total_schedules_every_other_run(self):
+        now = [1000.0]
+        with patch.object(m.time, 'time', side_effect=lambda: now[0]):
+            for _ in range(4):               # runs at 0, 120, 240, 360 s
+                self.run_borders_once()
+                now[0] += 120
+        self.assertEqual(self.calls.count('A11/'), 4)
+        self.assertEqual(self.calls.count('A09/A05'), 2)
+
+    def test_errors_are_not_reused(self):
+        self.p.stop()
+        start, end, _ = m.day_bounds('2026-12-01')
+        with patch.object(m, 'entsoe_request', side_effect=RuntimeError('ENTSO-E API: connectTimeout')) as req, self.assertLogs('de_power_desk', level='WARNING'):
+            for _ in range(2):
+                self.assertEqual(m._one_flow('A09', 'FR', 'DE_LU', start, end, 'A05'), ({}, 'error'))
+        self.assertEqual(req.call_count, 2)
+        self.p.start()
+
+
 if __name__ == '__main__':
     unittest.main()

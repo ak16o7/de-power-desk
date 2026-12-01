@@ -33,7 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from app import gapfill, ntp
 from app.quality import classify_notice, outage_breakdown, panel_quality
 
-VERSION = "5.9.1"
+VERSION = "5.9.2"
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 
@@ -359,6 +359,21 @@ def entsoe_fixed(params: dict[str, Any], start: datetime, end: datetime) -> byte
     if covers_day(content, start, end):
         CACHE.set(key, content, FIXED_DOC_SECONDS)
     return content
+
+
+TOTAL_SCHEDULE_SECONDS = int(os.getenv("REFRESH_TOTAL_SCHEDULE_SECONDS", "180"))
+
+
+def entsoe_recent(params: dict[str, Any], start: datetime, end: datetime, ttl: int) -> bytes:
+    """A document that changes during the day but not every few minutes,
+    reused for ttl seconds. With the border job every 2 min and ttl 180 s the
+    total schedules (A09 A05) are fetched on every other run (an answer up to
+    60 s late still expires in time), the physical flows on every run."""
+    key = "recent:" + json.dumps(params, sort_keys=True) + f":{start.isoformat()}:{end.isoformat()}"
+    hit = CACHE.get(key)
+    if hit is not None:
+        return hit
+    return CACHE.set(key, entsoe_request(params, start, end), ttl)
 
 
 def parse_timeseries(content: bytes) -> list[dict[str, Any]]:
@@ -1190,9 +1205,15 @@ def _one_flow(doc_type: str, source: str, dest: str, start: datetime, end: datet
     if contract:
         params["contract_MarketAgreement.Type"] = contract
     try:
-        # Day-ahead schedules (A09 A01) are fixed the day before.
-        request = entsoe_fixed if (doc_type, contract) == ("A09", "A01") else entsoe_request
-        values = flow_series(parse_timeseries(request(params, start, end)))
+        # Day-ahead schedules (A09 A01) are fixed the day before; total
+        # schedules (A09 A05) every 4 min; physical flows (A11) every run.
+        if (doc_type, contract) == ("A09", "A01"):
+            content = entsoe_fixed(params, start, end)
+        elif (doc_type, contract) == ("A09", "A05"):
+            content = entsoe_recent(params, start, end, TOTAL_SCHEDULE_SECONDS)
+        else:
+            content = entsoe_request(params, start, end)
+        values = flow_series(parse_timeseries(content))
         return values, "ok" if values else "empty"
     except LookupError:
         return {}, "no_data"
@@ -2425,8 +2446,9 @@ class BackgroundRefresher:
         ("renewables", int(os.getenv("REFRESH_RENEWABLES_SECONDS", "60"))),
         ("load", int(os.getenv("REFRESH_LOAD_SECONDS", "60"))),  # after renewables: uses them
         ("day_ahead", 900),  # day-ahead prices for the balancing panel: cached 6 h once complete, so mostly no call
-        # 45 calls (day-ahead schedules cached) every 4 min: fewer per day than 66 every 5 min.
-        ("borders", int(os.getenv("REFRESH_BORDERS_SECONDS", "240"))),
+        # Every 2 min: 22 physical flows each run, the 22 total schedules every
+        # other run, day-ahead schedules hourly (on average 33 calls per run).
+        ("borders", int(os.getenv("REFRESH_BORDERS_SECONDS", "120"))),
         ("outages", int(os.getenv("REFRESH_OUTAGES_SECONDS", "600"))),  # 8 calls; unplanned outages matter
     )
     LANES: dict[str, tuple[str, ...]] = {"balancing": ("balancing",), "fast": ("renewables", "load"),
