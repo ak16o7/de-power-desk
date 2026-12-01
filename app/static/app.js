@@ -136,7 +136,7 @@
     de: { renewables: 'EE', load: 'Last', borders: 'Grenzen', outages: 'Kraftwerke', balancing: 'Systembilanz' },
     en: { renewables: 'RES', load: 'Load', borders: 'Borders', outages: 'Plants', balancing: 'System balance' },
   };
-  const state = { data: {}, errors: {}, hidden: {}, zoom: {}, resTech: 'RES', timer: null, countdown: REFRESH_S, loading: false };
+  const state = { data: {}, errors: {}, hidden: {}, zoom: {}, resTech: 'RES', timer: null, countdown: REFRESH_S, due: 0, followToday: true, loading: false };
 
   // ---------- formatting ----------
   const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -1095,7 +1095,9 @@
   }
 
   const PANELS = Object.keys(RENDER);
-  const FRESHNESS_POLL_S = 30;
+  // The poll only reads the server's cache (a few bytes); panels are only
+  // downloaded when they changed. 15 s: new data shows within 15 s of the server having it.
+  const FRESHNESS_POLL_S = 15;
 
   async function loadPanels(names = PANELS) {
     const day = $('day').value || todayBerlin();
@@ -1152,7 +1154,7 @@
     await loadPanels();
     state.loading = false;
     $('refresh').classList.remove('spinning');
-    state.countdown = state.background ? FRESHNESS_POLL_S : REFRESH_S;
+    arm();
     updateStatus();
     if (state.reload) loadAll();
   }
@@ -1189,12 +1191,31 @@
   }
   const isLive = () => ($('day').value || todayBerlin()) === todayBerlin();
 
+  // The next check is a point in time, not a number of ticks: browsers run
+  // timers of a background tab only once a minute (phones not at all), so
+  // counting ticks stretched a 30 s poll to about 6 minutes there.
+  function arm() {
+    const s = state.background ? FRESHNESS_POLL_S : REFRESH_S;
+    state.due = Date.now() + s * 1000;
+    state.countdown = s;
+  }
+  // A desk left open over midnight follows the new day, unless another day was picked.
+  function rollOver() {
+    const today = todayBerlin();
+    if (!state.followToday || !$('auto').checked || $('day').value === today || state.loading) return false;
+    $('day').value = today;
+    $('day').max = new Date(Date.now() + 2 * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
+    state.zoom = {};
+    loadAll();
+    return true;
+  }
   function tick() {
     refreshAges();
+    if (rollOver()) return;
     if (!$('auto').checked || !isLive() || state.loading) return;
-    state.countdown -= 5;
+    state.countdown = Math.max(0, Math.ceil((state.due - Date.now()) / 1000));
     if (state.countdown <= 0) {
-      state.countdown = state.background ? FRESHNESS_POLL_S : REFRESH_S;
+      arm();
       if (state.background) pollFreshness(); else loadAll();
     } else if (state.lastStatus) setStatus(...state.lastStatus);
   }
@@ -1263,8 +1284,13 @@
     $('day').max = new Date(Date.now() + 2 * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
     // Tap anywhere on the date opens the picker (small phones hide its icon).
     $('day').addEventListener('click', () => { try { $('day').showPicker(); } catch (_) { /* older browsers: native behaviour */ } });
-    $('day').addEventListener('change', () => { $('flowBorder').length = 1; state.zoom = {}; loadAll(); });
-    $('today').addEventListener('click', () => { $('day').value = todayBerlin(); state.zoom = {}; loadAll(); });
+    $('day').addEventListener('change', () => { state.followToday = $('day').value === todayBerlin(); $('flowBorder').length = 1; state.zoom = {}; loadAll(); });
+    $('today').addEventListener('click', () => { state.followToday = true; $('day').value = todayBerlin(); state.zoom = {}; loadAll(); });
+    // Back to the tab, the phone unlocked, the network back: check at once.
+    const catchUp = () => { if (document.visibilityState === 'visible') { state.due = 0; tick(); } };
+    document.addEventListener('visibilitychange', catchUp);
+    window.addEventListener('pageshow', catchUp);
+    window.addEventListener('online', catchUp);
     $('refresh').addEventListener('click', loadAll);
     $('flowBorder').addEventListener('change', renderFlow);
     // Key in a chart head: show / hide that series (kept across refreshes).

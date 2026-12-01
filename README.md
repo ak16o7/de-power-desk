@@ -19,6 +19,26 @@ Demo Website: https://de-power-desk.onrender.com/
 
 Die Markierung „bullish/bearish“ ist eine einfache Desk-Heuristik: EE-Abweichung ab ±300 MW, Residuallast ab ±500 MW, Kraftwerks-Δ ab ±300 MW. Sie ist keine Handelsempfehlung.
 
+## v5.9.1: Schneller auf der Seite, mit weniger Abrufen
+
+Gemessen am 01.12.2026, 18:15–18:44, an der Live-Seite (5.9.0) gegen die Quellen selbst:
+
+| Daten | Quelle veröffentlicht nach Ende der Viertelstunde | Desk danach |
+|---|---:|---:|
+| NRV-Saldo (netztransparenz) | 7–8 min | 10–32 s |
+| Wind Onshore (ENTSO-E) | 24–31 min | 37–50 s |
+| Last (ENTSO-E) | 39–46 min | 58–91 s |
+| Grenzfluss AT (ENTSO-E) | 24–31 min | 49–51 s |
+
+Dazu kamen bis zu 30 s, bis der Browser nachfragte. Der Großteil des Verzugs liegt bei den Quellen; beim Desk war noch etwas zu holen:
+
+- **Feste Dokumente aus dem Cache.** Day-Ahead-Prognosen (A69 A01, A65 A01), der 08:00-Stand (A40) und die Day-Ahead-Fahrpläne (A09 A01) ändern sich nicht mehr, sobald sie den ganzen Tag abdecken. Dann bleiben sie 1 h im Cache (eine seltene späte Korrektur kommt also binnen einer Stunde an) statt alle 2 oder 5 Minuten neu geholt zu werden. Je Lauf: EE 2 statt 4, Last 1 statt 2, Grenzflüsse 45 statt 66 Abrufe. Geprüft: dieselben Reihen mit und ohne Cache.
+- **Parallel statt nacheinander.** EE holte vier Dokumente nacheinander; an langsamen Tagen dauerte ein Lauf bis 266 s (gemessen), länger als sein Takt. Jetzt laufen die Abrufe gleichzeitig (ein Lauf 18 s), bei der Last ebenso.
+- **Kürzere Takte, weniger Abrufe.** EE und Last jede Minute (statt alle 2), Grenzflüsse alle 4 (statt 5), Kraftwerke alle 10 Minuten (statt 15). ENTSO-E-Abrufe pro Tag, solange die Seite wach ist: rund 22.300 statt 24.100.
+- **Browser.** Prüft alle 15 statt 30 s (nur ein paar Bytes; Panels werden nur geladen, wenn sie neu sind). Die nächste Prüfung ist eine Uhrzeit, keine Zahl von Takten: Browser lassen Timer in Hintergrund-Tabs nur einmal pro Minute laufen, die 30 s wurden dort zu etwa 6 Minuten. Zurück im Tab, Handy entsperrt oder wieder online: sofort prüfen. Ein über Mitternacht offener Desk springt auf den neuen Tag, statt den Vortag eingefroren zu zeigen; ein bewusst gewählter Tag bleibt.
+
+Tests: 8 neue in `tests/test_fixed_docs.py` (vollständig/unvollständig, eine kurze Reihe hält das Dokument offen, keine Daten nicht cachen, welche Dokumente gecacht werden, EE-Abrufe gleichzeitig).
+
 ## Neu in v5.9: Day-Ahead-Preis neben dem reBAP
 
 - **Day-Ahead im reBAP-Diagramm.** Preis der gekoppelten Day-Ahead-Auktion (SDAC) für DE-LU je Viertelstunde, gestrichelt wie jede Day-Ahead-Linie im Desk. Quelle ENTSO-E A44. Für DE-LU liefert ENTSO-E zwei Reihen: Sequenz 1 ist SDAC (15.10.2026: in 96 von 96 Viertelstunden gleich dem Spotpreis auf netztransparenz.de), Sequenz 2 eine andere Auktion (2 von 96 gleich). Vor dem 01.10.2025 stündlich; ein Stundenpreis gilt dann für seine vier Viertelstunden.
@@ -104,7 +124,7 @@ Geprüft am 01.12.2026: ENTSO-E veröffentlicht für Deutschland dieselben Zahle
 
 Gemessen am 30.11.2026 abends: Ein kompletter Durchlauf aller Panels dauerte 4–6 Minuten, fast nur Warten auf ENTSO-E (Systembilanz 70–100 s, Grenzflüsse 86–108 s, EE bis 108 s), aber unter 1 s Rechenzeit. Weil alles nacheinander lief, kam die Systembilanz statt alle 3 nur alle 5,4 Minuten, und die fünf kleinen netztransparenz-Abfragen (NRV-Saldo, aFRR/mFRR, AEP-Schätzer) warteten jedes Mal auf 34 ENTSO-E-Abfragen.
 
-- **Drei Spuren, je ein Thread:** netztransparenz allein (jede Minute), EE und Last (alle 2 Minuten, 6 ENTSO-E-Abfragen), die großen ENTSO-E-Abrufe (Systembilanz-Dokumente alle 3, Grenzflüsse alle 5, Kraftwerke alle 15 Minuten). Eine langsame ENTSO-E-Antwort hält keine andere Spur mehr auf.
+- **Drei Spuren, je ein Thread:** netztransparenz allein (jede Minute), EE und Last (jede Minute seit v5.9.1, 3 ENTSO-E-Abfragen parallel), die großen ENTSO-E-Abrufe (Systembilanz-Dokumente alle 3, Grenzflüsse alle 4, Kraftwerke alle 10 Minuten, seit v5.9.1). Eine langsame ENTSO-E-Antwort hält keine andere Spur mehr auf.
 - **Systembilanz in zwei Teilen:** Der ENTSO-E-Teil und der netztransparenz-Teil werden getrennt abgerufen und gespeichert; das Panel entsteht aus dem jeweils neuesten Stand beider. Der Minuten-Abruf baut es nur neu, wenn netztransparenz neue Werte hat. Kein Teil kann den anderen auf einen älteren Stand zurücksetzen.
 - **Ergebnis (lokal, 30.11. 22:56–23:06):** netztransparenz alle 63 s, EE und Last alle ~2 min, Systembilanz-Dokumente alle 3–3,5 min; neue NRV-Werte standen spätestens gut eine Minute nach ihrer Veröffentlichung im Panel. Rechenzeit ~4 s in knapp 10 min (inkl. Start), Speicher ~125 MB.
 - **Last:** ENTSO-E rund 30 Abfragen pro Minute (Limit im Desk 300, ENTSO-E sperrt ab 400), netztransparenz 5 pro Minute (erlaubt sind 2 pro Sekunde und IP).

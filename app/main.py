@@ -33,7 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from app import gapfill, ntp
 from app.quality import classify_notice, outage_breakdown, panel_quality
 
-VERSION = "5.9.0"
+VERSION = "5.9.1"
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 
@@ -327,6 +327,38 @@ def entsoe_request(params: dict[str, Any], start: datetime, end: datetime) -> by
         if local_name(root.tag) == "acknowledgement_marketdocument":
             raise RuntimeError("ENTSO-E acknowledgement: " + safe_error_text(r.content).replace(API_KEY, "***"))
     return r.content
+
+
+FIXED_DOC_SECONDS = int(os.getenv("FIXED_DOC_SECONDS", "3600"))
+
+
+def covers_day(content: bytes, start: datetime, end: datetime) -> bool:
+    """True when every time series of the document runs from start to end."""
+    ends: dict[tuple, datetime] = {}
+    first: dict[tuple, datetime] = {}
+    for r in parse_timeseries(content):
+        k = (r.get("psr"), r.get("business"), r.get("in_domain"), r.get("out_domain"), r.get("direction"))
+        stop = r["ts"] + parse_iso_duration(r.get("resolution"))
+        ends[k] = max(ends.get(k, stop), stop)
+        first[k] = min(first.get(k, r["ts"]), r["ts"])
+    return bool(ends) and all(v >= end for v in ends.values()) and all(v <= start for v in first.values())
+
+
+def entsoe_fixed(params: dict[str, Any], start: datetime, end: datetime) -> bytes:
+    """ENTSO-E documents that no longer change once the whole day is out: the
+    day-ahead forecasts (A69 A01, A65 A01, fixed since the evening before),
+    the 08:00 intraday snapshot (A40) and the day-ahead schedules (A09 A01).
+    Once a document covers the whole day it is kept FIXED_DOC_SECONDS (1 h; a
+    rare late correction still arrives within the hour) instead of being
+    fetched again every 2 or 5 minutes. Until then it is fetched every time."""
+    key = "fixed:" + json.dumps(params, sort_keys=True) + f":{start.isoformat()}:{end.isoformat()}"
+    hit = CACHE.get(key)
+    if hit is not None:
+        return hit
+    content = entsoe_request(params, start, end)
+    if covers_day(content, start, end):
+        CACHE.set(key, content, FIXED_DOC_SECONDS)
+    return content
 
 
 def parse_timeseries(content: bytes) -> list[dict[str, Any]]:
@@ -886,11 +918,9 @@ def fetch_renewables(day: str | None, force: bool = False) -> dict[str, Any]:
 
     def maybe_forecast(process_type: str) -> list[dict[str, Any]]:
         try:
-            content = entsoe_request(
-                {"documentType": "A69", "processType": process_type, "in_Domain": AREAS["DE"]},
-                start,
-                end,
-            )
+            params = {"documentType": "A69", "processType": process_type, "in_Domain": AREAS["DE"]}
+            # A01 and A40 are fixed snapshots; A18 is the moving latest forecast.
+            content = (entsoe_request if process_type == "A18" else entsoe_fixed)(params, start, end)
             return parse_timeseries(content)
         except LookupError:
             return []
@@ -898,22 +928,25 @@ def fetch_renewables(day: str | None, force: bool = False) -> dict[str, Any]:
             log_upstream(f"A69/{process_type}", e)
             return []
 
-    def work():
+    def actuals() -> list[dict[str, Any]]:
         # Actuals do not exist yet for tomorrow; forecasts alone are still useful.
         try:
-            actual_rows = parse_timeseries(entsoe_request(
+            return parse_timeseries(entsoe_request(
                 {"documentType": "A75", "processType": "A16", "in_Domain": AREAS["DE"]}, start, end))
         except LookupError:
-            actual_rows = []
+            return []
 
+    def work():
         # ENTSO-E 14.1.D process types. A01 is the fixed D-1 18:00
         # day-ahead snapshot, A40 the fixed D 08:00 intraday snapshot and
         # A18 the current/latest forecast. We also expose document creation
         # times as metadata because transport/revision timestamps can differ
         # slightly from the regulatory snapshot clock.
-        da_rows = maybe_forecast("A01")
-        intraday_rows = maybe_forecast("A40")
-        current_rows = maybe_forecast("A18")
+        # In parallel: one ENTSO-E answer takes up to 30 s on slow days, so
+        # four in a row held the panel back by up to two minutes.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            jobs = [pool.submit(actuals)] + [pool.submit(maybe_forecast, p) for p in ("A01", "A40", "A18")]
+            actual_rows, da_rows, intraday_rows, current_rows = [j.result() for j in jobs]
 
         payload: dict[str, Any] = {
             "date": d.isoformat(),
@@ -1062,14 +1095,19 @@ def fetch_load(day: str | None, force: bool = False) -> dict[str, Any]:
     start, end, d = day_bounds(day)
     key = cache_key("load", d)
 
-    def work():
+    def load_actual() -> dict[datetime, float]:
         try:
-            actual = series(parse_timeseries(entsoe_request(
+            return series(parse_timeseries(entsoe_request(
                 {"documentType": "A65", "processType": "A16", "outBiddingZone_Domain": AREAS["DE"]}, start, end)))
         except LookupError:
-            actual = {}
-        forecast = series(parse_timeseries(entsoe_request(
-            {"documentType": "A65", "processType": "A01", "outBiddingZone_Domain": AREAS["DE"]}, start, end)))
+            return {}
+
+    def work():
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fut_actual = pool.submit(load_actual)
+            fut_forecast = pool.submit(lambda: series(parse_timeseries(entsoe_fixed(
+                {"documentType": "A65", "processType": "A01", "outBiddingZone_Domain": AREAS["DE"]}, start, end))))
+            actual, forecast = fut_actual.result(), fut_forecast.result()
         # Renewables come from the cache (refreshed before load by the
         # background refresher); forcing load must not refetch them again.
         ren = fetch_renewables(d.isoformat(), force=False)
@@ -1152,7 +1190,9 @@ def _one_flow(doc_type: str, source: str, dest: str, start: datetime, end: datet
     if contract:
         params["contract_MarketAgreement.Type"] = contract
     try:
-        values = flow_series(parse_timeseries(entsoe_request(params, start, end)))
+        # Day-ahead schedules (A09 A01) are fixed the day before.
+        request = entsoe_fixed if (doc_type, contract) == ("A09", "A01") else entsoe_request
+        values = flow_series(parse_timeseries(request(params, start, end)))
         return values, "ok" if values else "empty"
     except LookupError:
         return {}, "no_data"
@@ -2380,11 +2420,14 @@ class BackgroundRefresher:
         # every minute from netztransparenz; without credentials from ENTSO-E (34 calls), every 3 min
         ("balancing", int(os.getenv("REFRESH_BALANCING_NTP_SECONDS", "60")) if ntp.configured()
          else int(os.getenv("REFRESH_BALANCING_SECONDS", "180"))),
-        ("renewables", int(os.getenv("REFRESH_RENEWABLES_SECONDS", "120"))),
-        ("load", int(os.getenv("REFRESH_LOAD_SECONDS", "120"))),  # after renewables: uses them
+        # Every minute: fixed documents come from the cache, so one run is 2 + 1
+        # ENTSO-E calls in parallel (was 4 + 2 in a row every 2 minutes).
+        ("renewables", int(os.getenv("REFRESH_RENEWABLES_SECONDS", "60"))),
+        ("load", int(os.getenv("REFRESH_LOAD_SECONDS", "60"))),  # after renewables: uses them
         ("day_ahead", 900),  # day-ahead prices for the balancing panel: cached 6 h once complete, so mostly no call
-        ("borders", int(os.getenv("REFRESH_BORDERS_SECONDS", "300"))),
-        ("outages", int(os.getenv("REFRESH_OUTAGES_SECONDS", "900"))),
+        # 45 calls (day-ahead schedules cached) every 4 min: fewer per day than 66 every 5 min.
+        ("borders", int(os.getenv("REFRESH_BORDERS_SECONDS", "240"))),
+        ("outages", int(os.getenv("REFRESH_OUTAGES_SECONDS", "600"))),  # 8 calls; unplanned outages matter
     )
     LANES: dict[str, tuple[str, ...]] = {"balancing": ("balancing",), "fast": ("renewables", "load"),
                                          "slow": ("day_ahead", "borders", "outages")}
