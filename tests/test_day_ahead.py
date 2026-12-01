@@ -49,6 +49,7 @@ class CacheTests(unittest.TestCase):
 
     def setUp(self):
         m.CACHE.clear()
+        m.DA_LAST_GOOD.clear()
         self.start, self.end, _ = m.day_bounds(self.d.isoformat())
         self.calls = 0
 
@@ -80,12 +81,32 @@ class CacheTests(unittest.TestCase):
         with self.fetch(error=RuntimeError('ENTSO-E API: HTTP 503')), self.assertLogs('de_power_desk', level='WARNING'):
             self.assertEqual(m.day_ahead_prices(self.d, self.start, self.end), ({}, 'error'))
             self.assertEqual(m.day_ahead_prices(self.d, self.start, self.end), ({}, 'error'))
-        self.assertEqual(self.calls, 2)   # the error is cached for a few minutes
+        self.assertEqual(self.calls, 2)   # the error is cached for a minute
+
+    def test_a_failure_is_retried_after_a_minute(self):
+        now = [1000.0]
+        with patch.object(m.time, 'time', side_effect=lambda: now[0]), \
+                self.fetch(error=RuntimeError('ENTSO-E API: connectTimeout')), self.assertLogs('de_power_desk', level='WARNING'):
+            m.day_ahead_prices(self.d, self.start, self.end)
+            now[0] += 30
+            m.day_ahead_prices(self.d, self.start, self.end)
+            now[0] += 31
+            m.day_ahead_prices(self.d, self.start, self.end)
+        self.assertEqual(self.calls, 2)
+
+    def test_known_prices_survive_a_failed_refetch(self):
+        with self.fetch((FIX / 'live_A44_DE_LU.xml').read_bytes()):
+            good, _ = m.day_ahead_prices(self.d, self.start, self.end)
+        m.CACHE.clear()                     # 6 h later: expired
+        with self.fetch(error=RuntimeError('ENTSO-E API: connectTimeout')), self.assertLogs('de_power_desk', level='WARNING'):
+            prices, status = m.day_ahead_prices(self.d, self.start, self.end)
+        self.assertEqual((status, prices), ('ok', good))
 
 
 class PanelTests(unittest.TestCase):
     def setUp(self):
         m.CACHE.clear()
+        m.DA_LAST_GOOD.clear()
         m.BALANCING_STATE.update(fp=None, day=None, fallback_at=None)
 
     def test_kpis_compare_the_same_quarter_hour(self):
@@ -117,6 +138,9 @@ class PanelTests(unittest.TestCase):
             self.assertTrue(m.refresh_balancing())                # same netztransparenz data, new prices
             k = m.CACHE.get(m.cache_key('balancing', d))['kpi']
         self.assertEqual((k['da_price_eur_mwh'], k['rebap_minus_da_eur_mwh']), (120.0, 171.38))
+
+    def test_slow_lane_checks_every_minute(self):
+        self.assertLessEqual(dict(m.BackgroundRefresher.SCHEDULE)['day_ahead'], 60)
 
     def test_slow_lane_fetches_todays_prices(self):
         start, end, d = m.day_bounds(None)

@@ -33,7 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from app import gapfill, ntp
 from app.quality import classify_notice, outage_breakdown, panel_quality
 
-VERSION = "5.9.4"
+VERSION = "5.9.5"
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 
@@ -1982,6 +1982,9 @@ def _ntp_fingerprint(ntp_data: dict[str, Any] | None) -> str | None:
 Q15 = timedelta(minutes=15)
 DA_ZONE = "DE_LU"
 DA_LOCK = threading.Lock()
+# Day-ahead prices are final once the whole day is out: a later failed
+# fetch keeps the last complete set instead of dropping the line.
+DA_LAST_GOOD: dict[str, dict[datetime, float]] = {}
 
 
 def parse_day_ahead_prices(content: bytes) -> dict[datetime, float]:
@@ -2030,10 +2033,12 @@ def day_ahead_prices(d: Date, start: datetime, end: datetime, fetch: bool = True
     """Day-ahead prices of one delivery day and their status (ok, partial,
     no_data, error; 'pending' with fetch=False and nothing cached yet).
     Published at about 13:00 the day before and final, so a complete day is
-    kept 6 h. Missing or failed: retried after 10 or 5 min. Today's prices
-    are fetched by the refresher's slow lane; the minute-by-minute balancing
-    build only reads the cache (fetch=False), so a slow ENTSO-E (30 s on
-    01.12.2026) never holds up the system balance."""
+    kept 6 h, and after a failed fetch the last complete set stays. Missing
+    or failed without one: retried after 1 min (01.12.2026: one failed fetch
+    after a deploy left the line out for 15 min). Today's prices are fetched
+    by the refresher's slow lane; the minute-by-minute balancing build only
+    reads the cache (fetch=False), so a slow ENTSO-E (30 s on 01.12.2026)
+    never holds up the system balance."""
     key = cache_key("da_prices", d)
     hit = CACHE.get(key)
     if hit is not None or not fetch:
@@ -2052,8 +2057,14 @@ def day_ahead_prices(d: Date, start: datetime, end: datetime, fetch: bool = True
         except Exception as e:  # never break the balancing panel over a missing reference line
             LOG.warning("day-ahead prices %s: %s", d, e)
             prices, status = {}, "error"
-        ttl = ttl_for(d, 6 * 3600) if status == "ok" else 600 if status != "error" else 300
-        return CACHE.set(key, (prices, status), ttl)
+        if status == "ok":
+            DA_LAST_GOOD[d.isoformat()] = prices
+            if len(DA_LAST_GOOD) > 40:
+                DA_LAST_GOOD.pop(min(DA_LAST_GOOD))
+        elif d.isoformat() in DA_LAST_GOOD:
+            prices, status = DA_LAST_GOOD[d.isoformat()], "ok"
+            return CACHE.set(key, (prices, status), 300)   # final prices: keep them, try again later
+        return CACHE.set(key, (prices, status), ttl_for(d, 6 * 3600) if status == "ok" else 60)
 
 
 def with_day_ahead(panel: dict[str, Any], d: Date, start: datetime, end: datetime, fetch: bool = True) -> dict[str, Any]:
@@ -2446,7 +2457,9 @@ class BackgroundRefresher:
         # ENTSO-E calls in parallel (was 4 + 2 in a row every 2 minutes).
         ("renewables", int(os.getenv("REFRESH_RENEWABLES_SECONDS", "60"))),
         ("load", int(os.getenv("REFRESH_LOAD_SECONDS", "60"))),  # after renewables: uses them
-        ("day_ahead", 900),  # day-ahead prices for the balancing panel: cached 6 h once complete, so mostly no call
+        # Day-ahead prices for the balancing panel: a cache hit (6 h once complete)
+        # costs nothing, so checking every minute only calls ENTSO-E while missing.
+        ("day_ahead", int(os.getenv("REFRESH_DAY_AHEAD_SECONDS", "60"))),
         # Every 2 min: 22 physical flows each run, the 22 total schedules every
         # other run, day-ahead schedules hourly (on average 33 calls per run).
         ("borders", int(os.getenv("REFRESH_BORDERS_SECONDS", "120"))),
