@@ -97,7 +97,7 @@
     covOf: ['{name}: {n} von {m} Grenzen', '{name}: {n} of {m} borders'], totalSched: ['Gesamtfahrplan', 'Total schedule'],
     thUnavail: ['Nicht verfügbar', 'Unavailable'], thUnplanned: ['Ungeplant', 'Unplanned'], thPlanned: ['Geplant', 'Planned'], thUnplDelta: ['Ungeplant Δ 24 h', 'Unplanned Δ 24 h'],
     thActive: ['Aktive Meldungen', 'Active notices'], thData: ['Daten', 'Data'], unitPlant: ['Block- und Anlagenmeldungen', 'unit and plant notices'], unitOnly: ['Blockmeldungen', 'unit notices'],
-    plantsWithout: [', davon {n} Anlagen ohne Blockmeldung', ', incl. {n} plants without a unit notice'], noDataFlag: ['keine Daten', 'no data'], complete: ['✓ vollständig', '✓ complete'],
+    plantsWithout: [', davon {n} Anlagen ohne Blockmeldung', ', incl. {n} plants without a unit notice'], noDataFlag: ['keine Daten', 'no data'], noNotices: ['keine Meldungen', 'no notices'], complete: ['✓ vollständig', '✓ complete'],
     thPublished: ['Veröffentlicht', 'Published'], thPlant: ['Anlage', 'Plant'], thFuel: ['Brennstoff', 'Fuel'], thType: ['Art', 'Type'], thPeriod: ['Zeitraum', 'Period'],
     thNominal: ['Nenn-MW', 'Nominal MW'], thDuration: ['Dauer', 'Duration'], thReason: ['Grund', 'Reason'],
     unplanned: ['ungeplant', 'unplanned'], planned: ['geplant', 'planned'], unknown: ['unbekannt', 'unknown'], open: ['offen', 'open'],
@@ -898,9 +898,13 @@
     renderNotices();
     // Chips only for problems; the full status sits under "Quellen & Methodik".
     const st = Object.entries(d.source_status || {}).flatMap(([zone, docs]) => Object.entries(docs).map(([doc, v]) => ({ zone, doc, v })));
-    const stText = (e) => `${ZONE_NAMES[e.zone] || e.zone} ${DOCS[lang()][e.doc] || e.doc}: ${stateName(e.v)}`;
-    $('srcOut').innerHTML = st.filter((e) => stateCls(e.v) !== 'ok').map((e) => chip(stText(e), stateCls(e.v))).join('');
-    $('srcOutAll').textContent = st.map((e) => `${stateCls(e.v) === 'ok' ? '✓' : '!'} ${stText(e)}`).join(' · ');
+    // ENTSO-E's "No matching data" for a notice type means: no notices of
+    // that type in the window. The backend counts that as complete.
+    const none = (v) => v === 'no_data' || v === 'empty';
+    const cls = (v) => (none(v) ? 'ok' : stateCls(v));
+    const stText = (e) => `${ZONE_NAMES[e.zone] || e.zone} ${DOCS[lang()][e.doc] || e.doc}: ${none(e.v) ? tr('noNotices') : stateName(e.v)}`;
+    $('srcOut').innerHTML = st.filter((e) => cls(e.v) !== 'ok').map((e) => chip(stText(e), cls(e.v))).join('');
+    $('srcOutAll').textContent = st.map((e) => `${cls(e.v) === 'ok' ? '✓' : '!'} ${stText(e)}`).join(' · ');
   }
 
   const noticeState = (n) => (n.state === 'active' ? tr('active') : n.state === 'upcoming' ? tr('upcoming') : tr('ended'));

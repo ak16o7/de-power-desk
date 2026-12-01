@@ -58,6 +58,10 @@ Lesart und Grenzen:
 
 Tests: 29 neue in `tests/test_v59.py` (Schätzer, Sicherungen, beide Panels gegen ein nachgebautes ENTSO-E, Rückfall bei Fehlern).
 
+## v5.8.11: „keine Meldungen“ statt „keine Daten“
+
+Antwortet ENTSO-E für eine Meldungsart mit „No matching data“, gibt es im Zeitraum schlicht keine solchen Meldungen (Belgien am 01.12.: keine Anlagenmeldungen, nur Blockmeldungen). Das zählte schon immer als vollständig, stand aber als gelber Chip „keine Daten“ da. Jetzt: ✓ „keine Meldungen“, kein Chip.
+
 ## v5.8.10: Kraftwerke gegen ENTSO-E nachgerechnet
 
 Geprüft am 01.12.2026 mit einem eigenen Skript direkt gegen die ENTSO-E-API (eigene Abfrage, eigenes XML-Parsing), für den 30.11. und den 01.12.:
