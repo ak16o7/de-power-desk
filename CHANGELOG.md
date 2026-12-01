@@ -1,6 +1,10 @@
 # Changelog
 
-Alle Versionen des DE Power Desk, neueste zuerst. Zu jeder Version stehen Anlass, Messungen und Prüfungen dabei; die Zahlen gelten für den genannten Stand.
+Neueste Version zuerst.
+
+## 5.9.4 · Day-Ahead-Prognose: dokumentierte Prognosestände
+
+Die Methodik nennt jetzt alle Prognosestände, die die Netzbetreiber selbst angeben: TenneT Wind 8:00, 50Hertz Wind und Solar 9:00, jeweils veröffentlicht um 18:00. Für die übrigen Prognosen ist der Stand nicht verifiziert. Die Day-Ahead-Prognose bleibt eine etablierte, frei verfügbare Referenz für die ursprüngliche Day-Ahead-Erwartung, kein Abbild des gehandelten Marktkonsenses.
 
 ## 5.9.3 · Day-Ahead-Prognose genau beschrieben
 

@@ -1,10 +1,12 @@
 # Methodik
 
-Was der Desk woher holt und wie er rechnet. Die kurzen Fassungen stehen auf der Seite unter „Quellen & Methodik“ je Panel; Messungen und Prüfungen je Version im [Changelog](../CHANGELOG.md).
+Ergänzt die Abschnitte „Quellen & Methodik“ auf der Seite.
 
 ## Day-Ahead-Prognose
 
-Die Day-Ahead-Prognose für Wind und Solar (ENTSO-E A69, Prozess A01) ist die Prognose der vier Übertragungsnetzbetreiber für den Folgetag. Sie wird bis 18:00 am Vortag veröffentlicht, also nach der Day-Ahead-Auktion (12:00). Bei Wind ist es ein Stand von vor der Auktion: TenneT 08:00, 50Hertz 09:00 (Angaben der Netzbetreiber). Für Solar und für Amprion und TransnetBW nennen die Netzbetreiber keinen Stand. Die Lastprognose (A65) muss laut Verordnung (EU) 543/2013 spätestens zwei Stunden vor Schluss der Day-Ahead-Auktion veröffentlicht sein. Damit ist die Day-Ahead-Prognose die beste frei verfügbare Näherung für die Erwartung zur Auktion, nicht der Marktkonsens, mit dem gehandelt wurde.
+Die Day-Ahead-Prognose für Wind und Solar (ENTSO-E A69, Prozess A01) ist die Prognose der Netzbetreiber für den Folgetag, veröffentlicht bis 18:00 am Vortag. Die Day-Ahead-Auktion schließt um 12:00. Für einzelne Regelzonen sind Prognosestände vor der Auktion dokumentiert: TenneT Wind 8:00, 50Hertz Wind und Solar 9:00 (Angaben der Netzbetreiber). Für die übrigen Prognosen ist der genaue Stand nicht verifiziert. Die Lastprognose (A65) muss laut Verordnung (EU) 543/2013 spätestens zwei Stunden vor Schluss der Day-Ahead-Auktion veröffentlicht sein.
+
+Damit ist die Day-Ahead-Prognose eine etablierte, frei verfügbare Referenz für die ursprüngliche Day-Ahead-Erwartung, jedoch kein Abbild des tatsächlich gehandelten Marktkonsenses.
 
 Spätere Stände: A40 ist der feste Stand von 08:00 am Liefertag, A18 die laufend aktualisierte Prognose.
 
