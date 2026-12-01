@@ -9,3 +9,4 @@ Am 11.09.2026 aus der offiziellen ENTSO-E-Web-API abgerufen, Anfragezeitraum 10.
 - live_A47.xml: 50Hertz generisches mFRR; angebotene Mengen ohne sekundäre Aktivierung. Darf die A60/A61-Nullen nicht ersetzen.
 
 Quelle/Format: https://documenter.getpostman.com/view/7009892/2s93JtP3F6 und https://gitlab.entsoe.eu/transparency/xml-examples .
+- live_A80_above_nominal.xml und live_A80_coo_outage.xml: COO 1 T (Belgien), am 01.12.2026 abgerufen, Anfragezeitraum 30.11.2026. Nominal 158 MW; im Fenster 30.11. 12:30–19:30 UTC meldet ENGIE 173 MW verfügbar (über nominal), ab 19:30 UTC 0 MW verfügbar.
