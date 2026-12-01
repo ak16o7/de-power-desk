@@ -1727,7 +1727,7 @@ def fetch_balancing(day: str | None, force: bool = False) -> dict[str, Any]:
     return cached(cache_key("balancing", d), ttl_for(d, max(CACHE_SECONDS, 600)), force, lambda: _balancing(d, start, end)[0])
 
 
-BALANCING_STATE: dict[str, Any] = {"fp": None, "day": None, "fallback_at": 0.0}
+BALANCING_STATE: dict[str, Any] = {"fp": None, "day": None, "fallback_at": None}  # fallback_at: monotonic s, None = never
 BALANCING_FALLBACK_SECONDS = int(os.getenv("REFRESH_BALANCING_SECONDS", "180"))
 
 
@@ -1742,7 +1742,7 @@ def refresh_balancing() -> bool:
     start, end, d = day_bounds(None)
     key, ttl = cache_key("balancing", d), ttl_for(d, max(CACHE_SECONDS, 600))
     if BALANCING_STATE["day"] != d.isoformat():
-        BALANCING_STATE.update(fp=None, day=d.isoformat(), fallback_at=0.0)
+        BALANCING_STATE.update(fp=None, day=d.isoformat(), fallback_at=None)
     nd = None
     if ntp.configured():
         nd = ntp.fetch_block(start, end)
@@ -1753,7 +1753,9 @@ def refresh_balancing() -> bool:
             CACHE.set(key, build_balancing_ntp(d, start, end, nd), ttl)
             BALANCING_STATE["fp"] = fp
             return True
-        if time.monotonic() - BALANCING_STATE["fallback_at"] < BALANCING_FALLBACK_SECONDS:
+        # monotonic() counts from boot and can be small on a fresh machine: no 0.0 sentinel
+        last = BALANCING_STATE["fallback_at"]
+        if last is not None and time.monotonic() - last < BALANCING_FALLBACK_SECONDS:
             return False
         LOG.warning("balancing: netztransparenz without NRV-Saldo (%s); ENTSO-E fallback", nd["status"])
     BALANCING_STATE.update(fp=None, fallback_at=time.monotonic())

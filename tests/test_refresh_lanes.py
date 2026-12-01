@@ -124,7 +124,7 @@ class NtpPanelTests(unittest.TestCase):
 class BalancingSourceTests(unittest.TestCase):
     def setUp(self):
         m.CACHE.clear()
-        m.BALANCING_STATE.update(fp=None, day=None, fallback_at=0.0)
+        m.BALANCING_STATE.update(fp=None, day=None, fallback_at=None)
         self.nd = block()
         self.calls = {'ntp': [], 'entsoe': 0}
         def fetch_block(start, end, include_rz=False, quality_assured=False):
@@ -174,6 +174,13 @@ class BalancingSourceTests(unittest.TestCase):
         self.nd = block()                                  # netztransparenz is back
         self.assertTrue(m.refresh_balancing())
         self.assertEqual(self.panel()['mode'], 'ntp')
+
+    def test_fallback_works_right_after_boot(self):
+        # CI runners and fresh containers have a small time.monotonic()
+        self.nd = {**block(), 'status': {'nrv': 'error', 'afrr': 'ok', 'mfrr': 'ok'}, 'nrv': {}}
+        with patch.object(m.time, 'monotonic', return_value=5.0), self.assertLogs('de_power_desk', level='WARNING'):
+            self.assertTrue(m.refresh_balancing())
+        self.assertEqual(self.calls['entsoe'], 1)
 
     def test_without_credentials_entsoe(self):
         with patch.object(m.ntp, 'configured', return_value=False):
