@@ -127,6 +127,14 @@ class FillTests(unittest.TestCase):
         for est in res["estimated"].values():
             self.assertAlmostEqual(est, 240.0, places=6)
 
+    def test_proxy_silent_with_the_area_falls_back_for_the_whole_gap(self):
+        official, by_area, forecast, total_fc = scene()
+        start = T0 - 20 * Q
+        proxy = {"AMPRION": flat(start, 21, 125.0)}   # ratio known, but the proxy ends with Amprion at T0
+        res = gapfill.fill(official, by_area, {"AMPRION": forecast["AMPRION"]}, total_fc, start, T0 + 9 * Q, proxy_by_area=proxy)
+        self.assertEqual(res["methods"], {"AMPRION": "anchored"})
+        self.assertEqual(sorted(res["values"]), [T0 + i * Q for i in range(1, 9)])
+
     def test_proxy_without_enough_common_daylight_falls_back(self):
         official, by_area, forecast, total_fc = scene()
         proxy = {"AMPRION": flat(T0 - 3 * Q, 12, 125.0)}   # only 4 common MTUs

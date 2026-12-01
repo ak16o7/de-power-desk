@@ -144,7 +144,11 @@ def fill(official: Series, by_area: dict[str, Series], forecast_by_area: dict[st
             continue
         key = (m, gap_start)
         if key not in ratios:
-            ratios[key] = level_ratio(by_area[m], proxy, gap_start) if proxy and gap_start is not None else None
+            # A proxy that went silent with the area (01.12.2026: Amprion solar on
+            # ENTSO-E and netztransparenz both ended 30.11. 23:15) cannot carry
+            # the gap; then the anchored estimate, for the whole gap.
+            reaches = bool(proxy) and gap_start is not None and (last_time(proxy) or gap_start) > gap_start
+            ratios[key] = level_ratio(by_area[m], proxy, gap_start) if reaches else None
             anchors[key] = anchor_of(by_area[m], own, t)
         if ratios[key] is not None:
             # One method per gap: the estimate ends where the proxy ends.
