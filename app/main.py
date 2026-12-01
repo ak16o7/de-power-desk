@@ -1382,7 +1382,9 @@ def _parse_outage_docs(content: bytes, zone: str, document_type: str) -> list[di
                     if event_start: seg_start = max(seg_start, event_start)
                     if event_end: seg_end = min(seg_end, event_end)
                     if seg_start >= seg_end: continue
-                    unavailable = nominal - available if nominal is not None and available <= nominal else None
+                    # Available above nominal (stale nominalP, e.g. after an upgrade) is a
+                    # window without unavailability, not an unknown capacity.
+                    unavailable = max(0.0, nominal - available) if nominal is not None else None
                     out.append({**base, "start": seg_start, "end": seg_end, "available": available,
                                 "unavailable": unavailable, "quality": "ok" if unavailable is not None else "unknown_capacity"})
             if len(out) == ts_before:

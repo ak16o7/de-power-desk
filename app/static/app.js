@@ -48,10 +48,10 @@
     ofWhichUnplanned: ['davon ungeplant', 'of which unplanned'], unplannedDelta: ['ungeplant Δ', 'unplanned Δ'],
     newChanged: ['neu/geändert 24 h: {n} ({m} ungeplant)', 'new/updated 24 h: {n} ({m} unplanned)'], incompleteFlag: ['⚠ unvollständig', '⚠ incomplete'],
     sysShort: ['System kurz', 'System short'], sysLong: ['System lang', 'System long'], balanced: ['ausgeglichen', 'balanced'],
-    rebapPrel: ['reBAP (vorl.)', 'reBAP (prel.)'], officialAt: ['offiziell {t}', 'official {t}'], official: ['offiziell', 'official'], prelim: ['vorläufig', 'preliminary'],
+    rebapPrel: ['reBAP (vorl.)', 'reBAP (prel.)'], officialAt: ['ENTSO-E {t}', 'ENTSO-E {t}'], prelim: ['vorläufig', 'preliminary'],
     excl: ['ohne', 'excl.'], tagShort: ['kurz', 'short'], tagLong: ['lang', 'long'],
-    fromNrvTitle: ['Wert der Netzbetreiber (netztransparenz.de); der offizielle ENTSO-E-Wert folgt', 'TSO figure (netztransparenz.de); the official ENTSO-E value follows'],
-    fromA86Title: ['offizieller ENTSO-E-Wert (A86)', 'official ENTSO-E value (A86)'],
+    fromNrvTitle: ['Wert der Netzbetreiber (netztransparenz.de); der ENTSO-E-Wert (A86) folgt', 'TSO figure (netztransparenz.de); the ENTSO-E value (A86) follows'],
+    fromA86Title: ['ENTSO-E-Wert (A86); bis zur Abrechnung vorläufig', 'ENTSO-E value (A86); preliminary until settlement'],
     h1Nowcast: ['letzte Stunde inkl. vorläufiger Viertelstunden', 'last hour incl. preliminary quarter-hours'], h1A86: ['letzte Stunde aus A86', 'last hour from A86'],
     operational: ['betrieblich', 'operational'], settled: ['abgerechnet', 'settled'], partlySettled: ['teils abgerechnet', 'partly settled'],
     operationalTitle: ['Betriebliche Werte der Netzbetreiber (netztransparenz.de); qualitätsgesicherte folgen nach etwa zwei Wochen', "TSOs' operational values (netztransparenz.de); quality-assured values follow after about two weeks"],
@@ -84,6 +84,11 @@
     meanErr: ['Abweichung Ø', 'Mean error'], residSince0: ['Residuallast seit 00:00', 'residual, since 00:00'], peakLoad: ['Lastspitze', 'Peak load'],
     sysNow: ['Systembilanz jetzt', 'System balance now'], rebapNow: ['reBAP jetzt', 'reBAP now'], estimate: ['Schätzung', 'estimate'], final: ['abgerechnet', 'settled'],
     rebapToday: ['reBAP heute', 'reBAP today'], avgMaxMin: ['Ø / Max / Min €/MWh', 'avg / max / min €/MWh'], regNow: ['Regelenergie jetzt', 'Balancing energy now'],
+    // Tile labels for another day than today ('…Past' replaces '…' in tr()).
+    errNowPast: ['Abweichung zuletzt', 'Last error'], maeSubPast: ['Betrag, ganzer Tag', 'absolute, whole day'], since0Past: ['ganzer Tag', 'whole day'],
+    residNowPast: ['Residuallast zuletzt', 'Residual load, last'], residSince0Past: ['Residuallast, ganzer Tag', 'residual, whole day'],
+    sysNowPast: ['Systembilanz zuletzt', 'System balance, last'], rebapNowPast: ['reBAP zuletzt', 'reBAP, last'],
+    rebapTodayPast: ['reBAP am Tag', 'reBAP for the day'], regNowPast: ['Regelenergie zuletzt', 'Balancing energy, last'],
     // tables
     thBorder: ['Grenze', 'Border'], thTotal: ['Gesamt', 'Total'], thNote: ['Hinweis', 'Note'], total: ['Summe', 'Total'],
     physSchedTitle: ['Pro Grenze: v. a. Ring-/Transitflüsse (Core: Fahrplan ist rechnerische Zerlegung). Summe: Ringflüsse heben sich auf; Rest = Redispatch/Countertrading, Regelenergie, Datenabweichungen – kein Handelssignal.',
@@ -101,7 +106,10 @@
     countNotices: ['{n} von {m} Meldungen · MW je Meldung, bei Überlappung nicht addierbar', '{n} of {m} notices · MW per notice, not additive where they overlap'],
     lt30: ['< 30 Tage', '< 30 days'], ge30: ['≥ 30 Tage', '≥ 30 days'],
   };
+  // "jetzt", "heute", "seit 00:00" only for today; another selected day uses the '…Past' label.
+  const otherDay = () => { const v = document.getElementById('day')?.value; return !!v && v !== new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' }); };
   const tr = (key, vars) => {
+    if (TXT[`${key}Past`] && otherDay()) key = `${key}Past`;
     const s = TXT[key] ? TXT[key][lang() === 'en' ? 1 : 0] : key;
     return vars ? s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '') : s;
   };
@@ -421,7 +429,8 @@
       return;
     }
     if (el.querySelector('.empty')) el.innerHTML = '';
-    const day = $('day').value || todayBerlin();
+    // The day of the data drawn (it can lag the picker while a new day loads).
+    const day = state.data[CHART_OWNER[id]]?.date || $('day').value || todayBerlin();
     el.dataset.narrow = String(isNarrow(el));
     const hidden = state.hidden[id];
     if (hidden) traces.forEach((t) => { if (hidden.has(t.name)) t.visible = false; });
@@ -949,7 +958,7 @@
     } : {
       value: isNum(k.system_now_mw) ? `${sgn(k.system_now_mw)}<small>MW</small>` : '—',
       sub: `${stateText} · ${prelim ? tr('rebapPrel') : 'reBAP'} <b>${fmt(price, NF2)}</b> €/MWh<br>${tr('officialAt', { t: hhmm(k.as_of) })}: <b>${sgn(officialMw)}</b> MW · ${act}`,
-      foot: `<span>${mtu(k.system_now_as_of || k.as_of)}</span><span title="${fromNrv ? tr('fromNrvTitle') : tr('fromA86Title')}">${fromNrv ? tr('prelim') : tr('official')}</span><span title="${k.imbalance_nowcast_points ? tr('h1Nowcast') : tr('h1A86')}">${tr('avg1h')} ${sgn(k.imbalance_1h_avg_mw)} MW${k.imbalance_nowcast_points ? '*' : ''}</span>${deltas(k.system_now_changes || k.changes)}`,
+      foot: `<span>${mtu(k.system_now_as_of || k.as_of)}</span><span title="${fromNrv ? tr('fromNrvTitle') : tr('fromA86Title')}">${!fromNrv && k.imbalance_status === 'final' ? tr('final') : tr('prelim')}</span><span title="${k.imbalance_nowcast_points ? tr('h1Nowcast') : tr('h1A86')}">${tr('avg1h')} ${sgn(k.imbalance_1h_avg_mw)} MW${k.imbalance_nowcast_points ? '*' : ''}</span>${deltas(k.system_now_changes || k.changes)}`,
       tag: short ? { cls: 'bull', text: tr('tagShort') } : long ? { cls: 'bear', text: tr('tagLong') } : null,
     });
 
@@ -995,7 +1004,7 @@
     const stateShort = short ? tr('tagShort') : long ? tr('tagLong') : nowState === 'balanced' ? tr('balanced') : '—';
     $('mSys').innerHTML = [
       metric(tr('sysNow'), isNum(k.system_now_mw) ? `${sgn(k.system_now_mw)} MW` : '—',
-        `${stateShort} · ${hhmm(k.system_now_as_of || k.as_of)} · ${ntpMode ? balStatus : fromNrv ? tr('prelim') : tr('official')}`),
+        `${stateShort} · ${hhmm(k.system_now_as_of || k.as_of)} · ${ntpMode ? balStatus : !fromNrv && k.imbalance_status === 'final' ? tr('final') : tr('prelim')}`),
       metric(tr('rebapNow'), `${fmt(price, NF2)} €/MWh`, `${hhmm(k.price_as_of)} · ${prelim ? tr('estimate') : tr('final')}`),
       metric(tr('rebapToday'), `${fmt(k.day_avg_price_eur_mwh)} / ${fmt(k.day_max_price_eur_mwh)} / ${fmt(k.day_min_price_eur_mwh)}`, tr('avgMaxMin')),
       metric(tr('regNow'), isNum(afrrNow) ? `aFRR ${sgn(afrrNow)} MW` : '—',
@@ -1031,13 +1040,16 @@
 
   async function loadPanels(names = PANELS) {
     const day = $('day').value || todayBerlin();
+    const current = () => ($('day').value || todayBerlin()) === day;
     await Promise.all(names.map(async (name) => {
       try {
-        state.data[name] = await getJSON(`/api/${name}?day=${encodeURIComponent(day)}`);
+        const data = await getJSON(`/api/${name}?day=${encodeURIComponent(day)}`);
+        if (!current()) return;  // another day was picked meanwhile; its own load follows
+        state.data[name] = data;
         delete state.errors[name];
         RENDER[name]();
       } catch (e) {
-        state.errors[name] = e.message || String(e);
+        if (current()) state.errors[name] = e.message || String(e);
       }
     }));
   }
@@ -1072,8 +1084,10 @@
   }
 
   async function loadAll() {
-    if (state.loading) return;
+    // A day picked while a load runs is loaded right after it, not dropped.
+    if (state.loading) { state.reload = true; return; }
     state.loading = true;
+    state.reload = false;
     setStatus('warn', tr('loading'), '');
     $('refresh').classList.add('spinning');
     await loadPanels();
@@ -1081,6 +1095,7 @@
     $('refresh').classList.remove('spinning');
     state.countdown = state.background ? FRESHNESS_POLL_S : REFRESH_S;
     updateStatus();
+    if (state.reload) loadAll();
   }
 
   // With the server-side refresher, poll a tiny endpoint and re-download only

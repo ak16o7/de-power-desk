@@ -15,7 +15,7 @@ Demo Website: https://de-power-desk.onrender.com/
 | **Residuallast vs. DA** | (Last − EE) Ist minus (Last − EE) DA, dazu der Lastprognosefehler | Zeigt, was konventionelle Kraftwerke und Importe zusätzlich decken müssen |
 | **Netto-Import** | Physischer Fluss, DA-Fahrplan, Gesamtfahrplan (A09/A05). Intraday-XB = Gesamt − DA, Phys. − Fahrplan = physisch − Gesamt | Trennt grenzüberschreitenden Intraday-Handel vom Rest. In der Summe über alle Grenzen ist „Phys. − Fahrplan“ kein Ringfluss (der hebt sich auf), sondern vor allem Regelenergie-Austausch und Redispatch. Leitungen, die den ganzen Tag 0 MW führen, werden markiert. |
 | **Kraftwerke DE** | Nicht verfügbare Leistung in DE-LU, davon ungeplant, Veränderung zum gleichen Zeitpunkt gestern, neue oder geänderte Meldungen der letzten 24 h | Die Veränderung und neue Meldungen sind das Signal, nicht der absolute Bestand |
-| **Systembilanz / reBAP** | Systembilanz in MW (+ lang, − kurz; A86, die jüngsten Viertelstunden vorläufig von netztransparenz), reBAP (A85), aFRR/mFRR | Ob das System gerade kurz oder lang ist |
+| **Systembilanz / reBAP** | Systembilanz in MW (+ lang, − kurz; NRV-Saldo von netztransparenz.de), reBAP (am Liefertag der Schätzer, nach etwa zwei Wochen abgerechnet), aFRR/mFRR; ohne netztransparenz-Zugang ENTSO-E A86/A85 | Ob das System gerade kurz oder lang ist |
 
 Die Markierung „bullish/bearish“ ist eine einfache Desk-Heuristik: EE-Abweichung ab ±300 MW, Residuallast ab ±500 MW, Kraftwerks-Δ ab ±300 MW. Sie ist keine Handelsempfehlung.
 
@@ -57,6 +57,21 @@ Lesart und Grenzen:
 - Die Tabelle ist in-sample: An dieser Stichprobe gewählt wurden die Abklingzeit (8 h aus 2/4/8 h) und das Verfahren je Größe (Quervergleich bei Wind und Solar ja, bei Last nein; netztransparenz bei Solar ja, bei Wind nein). Auf neuen Daten ist mit etwas größeren Fehlern zu rechnen.
 
 Tests: 28 neue in `tests/test_v59.py` (Schätzer, Sicherungen, beide Panels gegen ein nachgebautes ENTSO-E, Rückfall bei Fehlern).
+
+## v5.8.10: Kraftwerke gegen ENTSO-E nachgerechnet
+
+Geprüft am 01.12.2026 mit einem eigenen Skript direkt gegen die ENTSO-E-API (eigene Abfrage, eigenes XML-Parsing), für den 30.11. und den 01.12.:
+
+- **EE, Last, Residuallast, alle 11 Grenzen** (physisch, DA-Fahrplan, Gesamtfahrplan und die drei Summen) und **nicht verfügbare Leistung** in DE-LU, FR, NL und BE: in jeder Viertelstunde gleich, 0 Abweichungen. Der 25-Stunden-Tag 25.10. ebenso.
+- **Meldungstabelle:** jede Zeile 1:1 in der neuesten Revision der Rohmeldung gefunden (Einheit, Nennleistung, verfügbare Leistung, Zeitraum, Revision).
+
+Ein Fehler kam dabei heraus: Meldet ein Betreiber mehr verfügbare Leistung als die Nennleistung (COO 1 T am 30.11.: 173 MW verfügbar bei 158 MW nominal, vermutlich eine veraltete Nennleistung), galt das als „Leistung unbekannt“. Belgien stand deshalb den ganzen Tag auf „⚠ unvollständig“, die Kopfzeile meldete „Kraftwerke unvollständig“, und Summe und Δ15/30/60 min fehlten. Die Werte selbst waren richtig. Jetzt zählt verfügbar ≥ nominal als 0 MW nicht verfügbar; „unbekannt“ bleibt nur, wo die Nennleistung fehlt.
+
+## v5.8.9: Vergangene Tage sagen nicht „jetzt“
+
+- Ist ein anderer Tag als heute gewählt, heißen die Kacheln „zuletzt“ statt „jetzt“, „ganzer Tag“ statt „seit 00:00“ und „reBAP am Tag“ statt „reBAP heute“.
+- **Tageswechsel:** Ein Tag, der gewählt wird, während noch ein Tag lädt, wird danach geladen (vorher wurde er still verworfen); Antworten für einen inzwischen abgewählten Tag werden ignoriert, und jedes Diagramm zeichnet auf dem Tag seiner Daten.
+- **ENTSO-E-Rückfallebene:** Werte von ENTSO-E heißen vor der Abrechnung „vorläufig“, nicht mehr „offiziell“.
 
 ## v5.8.8: Systembilanz und reBAP direkt von den Netzbetreibern
 

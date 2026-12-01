@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Unavailability_MarketDocument xmlns="urn:iec62325.351:tc57wg16:451-6:outagedocument:3:0">
+  <mRID>yf9cV4PcMCypG4-Zbh5nmg</mRID>
+  <revisionNumber>1</revisionNumber>
+  <type>A80</type>
+  <process.processType>A26</process.processType>
+    <createdDateTime>2026-11-27T10:25:20Z</createdDateTime>
+  <sender_MarketParticipant.mRID codingScheme="A01">10X1001A1001A450</sender_MarketParticipant.mRID>
+  <sender_MarketParticipant.marketRole.type>A32</sender_MarketParticipant.marketRole.type>
+  <receiver_MarketParticipant.mRID codingScheme="A01">10X1001A1001A450</receiver_MarketParticipant.mRID>
+  <receiver_MarketParticipant.marketRole.type>A33</receiver_MarketParticipant.marketRole.type>
+  <unavailability_Time_Period.timeInterval>
+    <start>2026-11-30T19:30Z</start>
+    <end>2026-12-21T16:00Z</end>
+  </unavailability_Time_Period.timeInterval>
+  <TimeSeries>
+    <mRID>1</mRID>
+    <businessType>A53</businessType>
+    <biddingZone_Domain.mRID codingScheme="A01">10YBE----------2</biddingZone_Domain.mRID>
+    <start_DateAndOrTime.date>2026-11-30</start_DateAndOrTime.date>
+    <start_DateAndOrTime.time>19:30:00Z</start_DateAndOrTime.time>
+    <end_DateAndOrTime.date>2026-12-21</end_DateAndOrTime.date>
+    <end_DateAndOrTime.time>16:00:00Z</end_DateAndOrTime.time>
+    <quantity_Measure_Unit.name>MAW</quantity_Measure_Unit.name>
+    <curveType>A03</curveType>
+    <production_RegisteredResource.mRID codingScheme="A01">22WCOOXIX000067T</production_RegisteredResource.mRID>
+    <production_RegisteredResource.name>COO I T</production_RegisteredResource.name>
+    <production_RegisteredResource.location.name>Belgium</production_RegisteredResource.location.name>
+    <production_RegisteredResource.pSRType.psrType>B10</production_RegisteredResource.pSRType.psrType>
+    <production_RegisteredResource.pSRType.powerSystemResources.mRID codingScheme="A01">22WCOOX1X0000481</production_RegisteredResource.pSRType.powerSystemResources.mRID>
+    <production_RegisteredResource.pSRType.powerSystemResources.name>COO 1 T</production_RegisteredResource.pSRType.powerSystemResources.name>
+    <production_RegisteredResource.pSRType.powerSystemResources.nominalP
+            unit="MAW">158.0</production_RegisteredResource.pSRType.powerSystemResources.nominalP>
+        <Available_Period>
+          <timeInterval>
+            <start>2026-11-30T19:30Z</start>
+            <end>2026-12-21T16:00Z</end>
+          </timeInterval>
+          <resolution>PT1M</resolution>
+              <Point>
+                <position>1</position>
+                <quantity>0</quantity>
+              </Point>
+        </Available_Period>
+  </TimeSeries>
+      <Reason>
+        <code>A95</code>
+            <text>Unit in discharging mode with the indicated values representing the expected injection on the grid.</text>
+      </Reason>
+</Unavailability_MarketDocument>
