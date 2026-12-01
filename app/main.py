@@ -33,7 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from app import gapfill, ntp
 from app.quality import classify_notice, outage_breakdown, panel_quality
 
-VERSION = "5.9.2"
+VERSION = "5.9.3"
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 
@@ -952,8 +952,9 @@ def fetch_renewables(day: str | None, force: bool = False) -> dict[str, Any]:
             return []
 
     def work():
-        # ENTSO-E 14.1.D process types. A01 is the fixed D-1 18:00
-        # day-ahead snapshot, A40 the fixed D 08:00 intraday snapshot and
+        # ENTSO-E 14.1.D process types. A01 is the TSOs' day-ahead forecast,
+        # published by D-1 18:00 (wind from a pre-auction run: TenneT 08:00,
+        # 50Hertz 09:00), A40 the fixed D 08:00 intraday snapshot and
         # A18 the current/latest forecast. We also expose document creation
         # times as metadata because transport/revision timestamps can differ
         # slightly from the regulatory snapshot clock.
@@ -969,7 +970,7 @@ def fetch_renewables(day: str | None, force: bool = False) -> dict[str, Any]:
             "updated": datetime.now(BERLIN).isoformat(),
             "scope": {"area": "DE", "type": "Member State", "eic": AREAS["DE"]},
             "forecast_definitions": {
-                "day_ahead": "A01 · fixed D-1 18:00 day-ahead snapshot",
+                "day_ahead": "A01 · TSO day-ahead forecast, published by D-1 18:00 (wind: TenneT 08:00, 50Hertz 09:00 run)",
                 "intraday": "A40 · fixed D 08:00 intraday snapshot",
                 "current": "A18 · current / latest forecast",
             },

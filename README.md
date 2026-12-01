@@ -19,6 +19,10 @@ Demo Website: https://de-power-desk.onrender.com/
 
 Die Markierung „bullish/bearish“ ist eine einfache Desk-Heuristik: EE-Abweichung ab ±300 MW, Residuallast ab ±500 MW, Kraftwerks-Δ ab ±300 MW. Sie ist keine Handelsempfehlung.
 
+## v5.9.3: Day-Ahead-Prognose genau beschrieben
+
+Die Methodik sagte: „Prognose vom Vortag, 18:00 – das, was die Day-Ahead-Auktion eingepreist hat.“ Beides stimmte so nicht. 18:00 ist der Veröffentlichungsschluss (SMARD: „by 6pm each day“), nicht der Prognosestand; die Auktion schließt um 12:00. Nach Angaben der Netzbetreiber ist die Windprognose aber ein Stand von vor der Auktion: TenneT „estimated at 8 a.m. … published daily at 6 p.m.“, 50Hertz „those of 09:00 hrs the previous day … publication … at 18:00 hrs“. Für Solar und für Amprion und TransnetBW war kein Stand zu finden. Die Last-Prognose (A65) muss laut Verordnung (EU) 543/2013 spätestens zwei Stunden vor Schluss der Day-Ahead-Auktion veröffentlicht sein. Neu: „veröffentlicht bis 18:00, bei Wind Stand vor der Auktion; beste frei verfügbare Näherung für die Erwartung zur Auktion, nicht der Marktkonsens“. An den Daten ändert sich nichts.
+
 ## v5.9.2: Physikalische Grenzflüsse alle 2 Minuten
 
 - Der Grenzfluss-Job läuft alle 2 statt 4 Minuten. Die physikalischen Flüsse (A11, 22 Abrufe) kommen bei jedem Lauf, die Gesamtfahrpläne (A09 A05) bei jedem zweiten (180 s im Cache; eine bis zu 60 s späte Antwort läuft trotzdem rechtzeitig ab), die Day-Ahead-Fahrpläne wie seit v5.9.1 stündlich. Ein Lauf ohne Fahrpläne: 22 Abrufe, 12–16 s.
