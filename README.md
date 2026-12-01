@@ -19,6 +19,12 @@ Demo Website: https://de-power-desk.onrender.com/
 
 Die Markierung „bullish/bearish“ ist eine einfache Desk-Heuristik: EE-Abweichung ab ±300 MW, Residuallast ab ±500 MW, Kraftwerks-Δ ab ±300 MW. Sie ist keine Handelsempfehlung.
 
+## v5.8.9: Vergangene Tage sagen nicht „jetzt“
+
+- Ist ein anderer Tag als heute gewählt, heißen die Kacheln „zuletzt“ statt „jetzt“, „ganzer Tag“ statt „seit 00:00“ und „reBAP am Tag“ statt „reBAP heute“.
+- **Tageswechsel:** Ein Tag, der gewählt wird, während noch ein Tag lädt, wird danach geladen (vorher wurde er still verworfen); Antworten für einen inzwischen abgewählten Tag werden ignoriert, und jedes Diagramm zeichnet auf dem Tag seiner Daten.
+- **ENTSO-E-Rückfallebene:** Werte von ENTSO-E heißen vor der Abrechnung „vorläufig“, nicht mehr „offiziell“.
+
 ## v5.8.8: Systembilanz und reBAP direkt von den Netzbetreibern
 
 Geprüft am 01.12.2026: ENTSO-E veröffentlicht für Deutschland dieselben Zahlen wie netztransparenz.de, nur später. A86 × 4 entspricht dem NRV-Saldo mit umgekehrtem Vorzeichen (30.11.: alle 96 Viertelstunden, im Mittel 1 MW Abweichung), A85 dem AEP-Schätzer (höchstens 0,005 €/MWh). Den abgerechneten reBAP hat netztransparenz Wochen früher: Für den 10.11. stand bei ENTSO-E am 01.12. noch die Schätzung, im Mittel 15,5 €/MWh und bis zu 224 €/MWh neben dem abgerechneten Preis. Der Satz „vorläufig, bis der offizielle ENTSO-E-Wert vorliegt“ war damit falsch.
