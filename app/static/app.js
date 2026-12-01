@@ -57,8 +57,8 @@
     operationalTitle: ['Betriebliche Werte der Netzbetreiber (netztransparenz.de); qualitätsgesicherte folgen nach etwa zwei Wochen', "TSOs' operational values (netztransparenz.de); quality-assured values follow after about two weeks"],
     settledTitle: ['Qualitätsgesicherte Werte der Netzbetreiber (netztransparenz.de)', "TSOs' quality-assured values (netztransparenz.de)"],
     // Panel description without netztransparenz (the page carries the netztransparenz one).
-    sysLedeEntsoe: ['Deutschland gesamt, je Viertelstunde, aus ENTSO-E (ohne Zugang zu netztransparenz.de). Bis zur Abrechnung vorläufig, der reBAP geschätzt.',
-      'Germany as a whole, per quarter-hour, from ENTSO-E (no access to netztransparenz.de). Preliminary until settlement, the reBAP estimated.'],
+    sysLedeEntsoe: ['Deutschland gesamt, je Viertelstunde, aus ENTSO-E (ohne netztransparenz.de), dazu der Day-Ahead-Preis. Bis zur Abrechnung vorläufig, der reBAP geschätzt.',
+      'Germany as a whole, per quarter-hour, from ENTSO-E (no netztransparenz.de), with the day-ahead price. Preliminary until settlement, the reBAP estimated.'],
     // chart heads and keys
     actual: ['Ist', 'Actual'], dayAhead: ['Day-Ahead', 'Day-ahead'], id0800: ['Intraday 08:00', 'Intraday 08:00'], latest: ['laufend', 'latest'],
     techRES: ['Wind und Solar', 'Wind and solar'], resDevTitle: ['Abweichung Ist − Day-Ahead', 'Error: actual − day-ahead'],
@@ -83,6 +83,8 @@
     residNow: ['Residuallast jetzt', 'Residual load now'], loadFcErr: ['Lastprognosefehler', 'Load forecast error'], loadActMinusDaLong: ['Last Ist − Day-Ahead', 'load vs. day-ahead'],
     meanErr: ['Abweichung Ø', 'Mean error'], residSince0: ['Residuallast seit 00:00', 'residual, since 00:00'], peakLoad: ['Lastspitze', 'Peak load'],
     sysNow: ['Systembilanz jetzt', 'System balance now'], rebapNow: ['reBAP jetzt', 'reBAP now'], estimate: ['Schätzung', 'estimate'], final: ['abgerechnet', 'settled'],
+    pricesTitle: ['reBAP und Day-Ahead', 'reBAP and day-ahead'], axisCut: [' · Achse begrenzt:', ' · axis limited:'],
+    cutAt: [' {a} {name} {v} um {t}{n}', ' {a} {name} {v} at {t}{n}'], cutMore: [' ({n} Viertelstunden)', ' ({n} quarter-hours)'],
     rebapToday: ['reBAP heute', 'reBAP today'], avgMaxMin: ['Ø / Max / Min €/MWh', 'avg / max / min €/MWh'], regNow: ['Regelenergie jetzt', 'Balancing energy now'],
     // Tile labels for another day than today ('…Past' replaces '…' in tr()).
     errNowPast: ['Abweichung zuletzt', 'Last error'], maeSubPast: ['Betrag, ganzer Tag', 'absolute, whole day'], since0Past: ['ganzer Tag', 'whole day'],
@@ -138,7 +140,7 @@
 
   // ---------- formatting ----------
   const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
-  const fmt = (v, nf = NF0) => (isNum(v) ? nf.format(v) : '—');
+  const fmt = (v, nf = NF0) => (isNum(v) ? nf.format(v).replace('-', '−') : '—');  // typographic minus, as sgn()
   const sgn = (v, nf = NF0) => (isNum(v) ? (v > 0 ? '+' : v < 0 ? '−' : '±') + nf.format(Math.abs(v)) : '—');
   const mw = (v, signed = true) => (isNum(v) ? `${signed ? sgn(v) : fmt(v)}<small>MW</small>` : '—');
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -262,6 +264,7 @@
     const series = [];
     let fine = Infinity;
     traces.forEach((t) => {
+      if (t.meta?.decor) return;  // edge marks of a limited axis: not data
       const r = realPoints(t);
       if (!r.pts.length) return;
       fine = Math.min(fine, r.step);
@@ -454,6 +457,48 @@
     if (!xLabels) layout.margin = Object.assign({}, m, { b: 6 });
     el._mtu = mtuTable(traces);
     Plotly.react(el, traces, layout, PLOT_CFG).then(() => { syncZoom(el); bindHover(el); });
+  }
+  // reBAP can reach thousands of €/MWh in single quarter-hours (or fall as
+  // far below zero); one such value would squash the rest of the day into a
+  // flat line. So the y axis covers the bulk of the values: their 10–90 %
+  // range, widened by 1.5 times its width (at least 50 €/MWh) to each side.
+  // Only what lies beyond is cut off: the line leaves the chart, a triangle
+  // marks the quarter-hour at the edge and the head names the extreme value.
+  // The hover box always shows the true value. Nothing beyond: Plotly's range.
+  const CUT_Q = [0.1, 0.9], CUT_WIDEN = 1.5, CUT_MIN_SPREAD = 50;
+  function priceAxis(id, traces) {
+    const none = { range: null, marks: [], note: '' };
+    const hidden = state.hidden[id] || new Set();
+    const pts = [];
+    traces.forEach((t) => {
+      if (hidden.has(t.name)) return;
+      const { pts: real, step } = realPoints(t);
+      real.forEach((p) => pts.push({ t, ms: p.ms, step, v: t.y[p.i] }));
+    });
+    const v = pts.map((p) => p.v).sort((a, b) => a - b);
+    if (v.length < 8) return none;
+    const q = (f) => v[Math.round(f * (v.length - 1))];
+    const w = Math.max(q(CUT_Q[1]) - q(CUT_Q[0]), CUT_MIN_SPREAD);
+    const lim = [q(CUT_Q[0]) - CUT_WIDEN * w, q(CUT_Q[1]) + CUT_WIDEN * w];
+    const over = pts.filter((p) => p.v > lim[1]), under = pts.filter((p) => p.v < lim[0]);
+    if (!over.length && !under.length) return none;
+    const lo = under.length ? lim[0] : v[0], hi = over.length ? lim[1] : v.at(-1);
+    const pad = (hi - lo) * 0.06;
+    const mark = (list, y, symbol) => (list.length ? [{
+      type: 'scatter', mode: 'markers', x: list.map((p) => utcX(p.ms + p.step / 2)), y: list.map(() => y),
+      marker: { symbol, size: 8, color: list.map((p) => p.t.line.color) }, cliponaxis: false, hoverinfo: 'skip', meta: { decor: true },
+    }] : []);
+    const note = (list, arrow, pick) => {
+      if (!list.length) return '';
+      const x = list.reduce((a, b) => (pick(b.v, a.v) ? b : a));
+      return tr('cutAt', { a: arrow, name: esc(x.t.name), v: `<b>${fmt(x.v, NF2)}</b>`, t: hhmm(new Date(x.ms).toISOString()),
+        n: list.length > 1 ? tr('cutMore', { n: list.length }) : '' });
+    };
+    return {
+      range: [lo - pad, hi + pad],
+      marks: [...mark(over, hi + pad * 0.55, 'triangle-up'), ...mark(under, lo - pad * 0.55, 'triangle-down')],
+      note: tr('axisCut') + [note(over, '↑', (b, a) => b > a), note(under, '↓', (b, a) => b < a)].filter(Boolean).join(','),
+    };
   }
   const NARROW_PX = 560;
   const isNarrow = (el) => (el.clientWidth || 800) < NARROW_PX;
@@ -922,8 +967,8 @@
 
   // Display names for the balancing sources (API labels are technical).
   const SYS_SOURCES = {
-    de: { A86: 'Bilanz (ENTSO-E A86)', A85: 'reBAP (ENTSO-E A85)', NTP: 'netztransparenz.de', '12.3.E': 'Regelenergie (ENTSO-E A24)' },
-    en: { A86: 'Balance (ENTSO-E A86)', A85: 'reBAP (ENTSO-E A85)', NTP: 'netztransparenz.de', '12.3.E': 'Balancing energy (ENTSO-E A24)' },
+    de: { A86: 'Bilanz (ENTSO-E A86)', A85: 'reBAP (ENTSO-E A85)', NTP: 'netztransparenz.de', '12.3.E': 'Regelenergie (ENTSO-E A24)', DA: 'Day-Ahead-Preise (ENTSO-E)' },
+    en: { A86: 'Balance (ENTSO-E A86)', A85: 'reBAP (ENTSO-E A85)', NTP: 'netztransparenz.de', '12.3.E': 'Balancing energy (ENTSO-E A24)', DA: 'Day-ahead prices (ENTSO-E)' },
   };
   function renderSys() {
     const d = state.data.balancing;
@@ -975,10 +1020,14 @@
     const bal = ntpMode ? bars(s['System balance MW'], 'y', 'MW', [tr('tagLong'), tr('tagShort')])
       : bars([...toMw(s['Net imbalance volume']), ...nowcast], 'y', 'MW', [tr('tagLong'), tr('tagShort')], prelimSet);
     const euro = { hovertemplate: '%{y:,.2f} €/MWh' };
-    const cP = cssVar('--s2'), cA = cssVar('--s3'), cM = cssVar('--s4'), cN = cssVar('--text-2');
-    const priceKeys = single ? [] : [lk(tr('priceLong'), cP), lk(tr('priceShort'), cM, 'dash')];
+    const cP = cssVar('--s2'), cA = cssVar('--s3'), cM = cssVar('--s4'), cN = cssVar('--text-2'), cD = cssVar('--s1');
+    // Day-ahead price (DE-LU) as the reference: dashed, as Day-Ahead is everywhere on the desk.
+    const daPts = s['Day-ahead price'] || [];
+    const reKeys = single ? [lk('reBAP', cP)] : [lk(tr('priceLong'), cP), lk(tr('priceShort'), cM, 'dash')];
+    const priceKeys = daPts.length ? [...reKeys, lk(tr('dayAhead'), cD, 'dash')] : single ? [] : reKeys;
     const priceTr = single ? [line(s['Imbalance price'], 'reBAP', cP, 'solid', 'y', euro)]
-      : priceKeys.map((k, i) => line(s[i ? 'Imbalance price short' : 'Imbalance price long'], k.name, k.color, k.dash, 'y', euro));
+      : reKeys.map((k, i) => line(s[i ? 'Imbalance price short' : 'Imbalance price long'], k.name, k.color, k.dash, 'y', euro));
+    if (daPts.length) priceTr.push(line(daPts, tr('dayAhead'), cD, 'dash', 'y', euro));
     // Regelenergie: need (NRV-Saldo) and what was activated (aFRR, mFRR);
     // all three share the German sign: + = Unterdeckung, hochregeln.
     const without = deSeries ? '' : ` (${tr('excl')} ${missing || '—'})`;
@@ -1000,8 +1049,11 @@
     plot('chSys', bal, baseLayout({ shapes, bargap: 0.15 }), { xLabels: false, range });
     const priceNote = !ntpMode ? (prelim ? tr('priceEst') : '') : k.price_status === 'final' ? tr('priceSettled')
       : k.price_status === 'mixed' ? tr('priceMixed') : tr('priceEstNtp');
-    head('chRebap', single ? 'reBAP' : tr('priceDual'), `€/MWh${priceNote}`, priceKeys);
-    plot('chRebap', priceTr, baseLayout(), { xLabels: false, range });
+    const cut = priceAxis('chRebap', priceTr);
+    const priceLayout = baseLayout();
+    if (cut.range) priceLayout.yaxis = Object.assign({}, priceLayout.yaxis, { range: cut.range, autorange: false });
+    head('chRebap', !single ? tr('priceDual') : daPts.length ? tr('pricesTitle') : 'reBAP', `€/MWh${priceNote}${cut.note}`, priceKeys);
+    plot('chRebap', [...priceTr, ...cut.marks], priceLayout, { xLabels: false, range });
     head('chReg', tr('regTitle'), tr('regNote'), regKeys.filter((k, i) => (reg[i].x || []).length));
     plot('chReg', reg, baseLayout(), { range });
 
@@ -1010,10 +1062,13 @@
       metric(tr('sysNow'), isNum(k.system_now_mw) ? `${sgn(k.system_now_mw)} MW` : '—',
         `${stateShort} · ${hhmm(k.system_now_as_of || k.as_of)} · ${ntpMode ? balStatus : !fromNrv && k.imbalance_status === 'final' ? tr('final') : tr('prelim')}`),
       metric(tr('rebapNow'), `${fmt(price, NF2)} €/MWh`, `${hhmm(k.price_as_of)} · ${prelim ? tr('estimate') : tr('final')}`),
+      // Same quarter-hour as the reBAP, so the difference compares like with like.
+      ...(daPts.length ? [metric(tr('dayAhead'), `${fmt(k.da_price_eur_mwh, NF2)} €/MWh`, `reBAP − DA ${sgn(k.rebap_minus_da_eur_mwh, NF2)}`)] : []),
       metric(tr('rebapToday'), `${fmt(k.day_avg_price_eur_mwh)} / ${fmt(k.day_max_price_eur_mwh)} / ${fmt(k.day_min_price_eur_mwh)}`, tr('avgMaxMin')),
       metric(tr('regNow'), isNum(afrrNow) ? `aFRR ${sgn(afrrNow)} MW` : '—',
         `mFRR ${sgn(mfrrNow)} MW${isNum(k.afrr_de_mw) ? '' : ` · ${tr('excl')} ${esc(missing)}`}`),
     ].join('');
+    $('mSys').classList.toggle('m5', daPts.length > 0);
     // Only problems are shown; the full status sits under "Quellen & Methodik".
     // With netztransparenz active, ENTSO-E A24 is just the fallback.
     const ntpOk = src.NTP?.state === 'ok';

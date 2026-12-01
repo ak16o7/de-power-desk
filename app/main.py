@@ -1917,17 +1917,124 @@ def _ntp_fingerprint(ntp_data: dict[str, Any] | None) -> str | None:
     return repr([(k, canon(ntp_data.get(k))) for k in keys])
 
 
+Q15 = timedelta(minutes=15)
+DA_ZONE = "DE_LU"
+DA_LOCK = threading.Lock()
+
+
+def parse_day_ahead_prices(content: bytes) -> dict[datetime, float]:
+    """ENTSO-E A44 day-ahead prices in €/MWh per quarter-hour (UTC).
+
+    DE-LU carries two sequences: 1 is the coupled day-ahead auction (SDAC,
+    EPEX/Nord Pool; on 15.10.2026 equal to netztransparenz's
+    'Spotmarktpreise' in 96 of 96 quarter-hours), 2 is a different auction
+    (2 of 96 equal). Only sequence 1, or a series without one, counts.
+    Hourly prices (before 1.10.2025) hold for their four quarter-hours.
+    """
+    by_seq: dict[str, dict[datetime, float]] = {}
+    for doc in xml_documents(content):
+        root = ET.fromstring(doc)
+        for ts in elements(root, "timeseries"):
+            if (text_of(ts, "contract_MarketAgreement.type") or "A01") != "A01":
+                continue
+            seq = text_of(ts, "classificationSequence_AttributeInstanceComponent.position") or "1"
+            compressed = text_of(ts, "curveType") == "A03"
+            out = by_seq.setdefault(seq, {})
+            for period in elements(ts, "period"):
+                start_txt, end_txt = text_of(period, "start"), text_of(period, "end")
+                if not start_txt or not end_txt:
+                    continue
+                pstart, pend = parse_dt(start_txt), parse_dt(end_txt)
+                step = parse_iso_duration(text_of(period, "resolution"))
+                pts = []
+                for point in elements(period, "point"):
+                    try:
+                        pts.append((int(text_of(point, "position")), float(text_of(point, "price.amount"))))
+                    except (TypeError, ValueError):
+                        continue
+                pts.sort()
+                for i, (pos, value) in enumerate(pts):
+                    a = pstart + (pos - 1) * step
+                    # A03: a value holds until the next position (or the period end).
+                    b = (pstart + (pts[i + 1][0] - 1) * step if i + 1 < len(pts) else pend) if compressed else a + step
+                    t = a
+                    while t < min(b, pend):
+                        out[t.astimezone(UTC)] = value
+                        t += Q15
+    return by_seq.get("1", {})
+
+
+def day_ahead_prices(d: Date, start: datetime, end: datetime, fetch: bool = True) -> tuple[dict[datetime, float], str]:
+    """Day-ahead prices of one delivery day and their status (ok, partial,
+    no_data, error; 'pending' with fetch=False and nothing cached yet).
+    Published at about 13:00 the day before and final, so a complete day is
+    kept 6 h. Missing or failed: retried after 10 or 5 min. Today's prices
+    are fetched by the refresher's slow lane; the minute-by-minute balancing
+    build only reads the cache (fetch=False), so a slow ENTSO-E (30 s on
+    01.12.2026) never holds up the system balance."""
+    key = cache_key("da_prices", d)
+    hit = CACHE.get(key)
+    if hit is not None or not fetch:
+        return hit if hit is not None else ({}, "pending")
+    with DA_LOCK:
+        hit = CACHE.get(key)
+        if hit is not None:
+            return hit
+        eic = AREAS[DA_ZONE]
+        try:
+            raw = parse_day_ahead_prices(entsoe_request({"documentType": "A44", "in_Domain": eic, "out_Domain": eic}, start, end))
+            prices = {t: v for t, v in raw.items() if start <= t < end}
+            status = "ok" if len(prices) == int((end - start) / Q15) else "partial" if prices else "no_data"
+        except LookupError:
+            prices, status = {}, "no_data"
+        except Exception as e:  # never break the balancing panel over a missing reference line
+            LOG.warning("day-ahead prices %s: %s", d, e)
+            prices, status = {}, "error"
+        ttl = ttl_for(d, 6 * 3600) if status == "ok" else 600 if status != "error" else 300
+        return CACHE.set(key, (prices, status), ttl)
+
+
+def with_day_ahead(panel: dict[str, Any], d: Date, start: datetime, end: datetime, fetch: bool = True) -> dict[str, Any]:
+    """Adds the day-ahead price (DE-LU) to a balancing panel: a series, KPIs
+    at the reBAP's quarter-hour (so reBAP - DA compares the same MTU) and a
+    source entry. The panel's own data and quality are untouched."""
+    prices, status = day_ahead_prices(d, start, end, fetch)
+    k = panel.setdefault("kpi", {})
+    panel.setdefault("series", {})["Day-ahead price"] = as_points(prices)
+    t_ref = parse_dt(k["price_as_of"]).astimezone(UTC) if k.get("price_as_of") else None
+    da_ref = prices.get(t_ref) if t_ref else None
+    rebap = k.get("imbalance_price_eur_mwh")
+    k.update({
+        "da_price_eur_mwh": da_ref, "da_as_of": t_ref.isoformat() if da_ref is not None else None,
+        "rebap_minus_da_eur_mwh": round(rebap - da_ref, 2) if rebap is not None and da_ref is not None else None,
+        "da_day_avg_eur_mwh": round(statistics.mean(prices.values()), 2) if prices else None,
+        "da_day_max_eur_mwh": round(max(prices.values()), 2) if prices else None,
+        "da_day_min_eur_mwh": round(min(prices.values()), 2) if prices else None,
+    })
+    if status != "pending":
+        panel.setdefault("sources", {})["DA"] = {"state": status, "label": "ENTSO-E day-ahead prices (A44, DE-LU, SDAC)", "scope": "DE-LU"}
+    return panel
+
+
+def refresh_day_ahead() -> None:
+    """Refresher job (slow lane): keeps today's day-ahead prices cached."""
+    start, end, d = day_bounds(None)
+    day_ahead_prices(d, start, end)
+
+
 def _balancing(d: Date, start: datetime, end: datetime) -> tuple[dict[str, Any], str | None]:
     """The panel and the fingerprint of its netztransparenz data (None: ENTSO-E)."""
+    # Today with the refresher running: its slow lane fetches the day-ahead prices.
+    fetch = not (REFRESHER.running and d == datetime.now(BERLIN).date())
     if ntp.configured():
         today = datetime.now(BERLIN).date()
         nd = ntp.fetch_block(start, end, quality_assured=(today - d).days >= QA_MIN_AGE_DAYS)
         if nd["status"].get("nrv") == "ok":
-            return build_balancing_ntp(d, start, end, nd), _ntp_fingerprint(nd)
+            return with_day_ahead(build_balancing_ntp(d, start, end, nd), d, start, end, fetch), _ntp_fingerprint(nd)
         LOG.warning("balancing %s: netztransparenz without NRV-Saldo (%s); ENTSO-E fallback", d, nd["status"])
         # The fallback still uses whatever netztransparenz delivered (e.g. aFRR/mFRR).
-        return build_balancing(d, start, end, _balancing_entsoe(start, end), nd), None
-    return build_balancing(d, start, end, _balancing_entsoe(start, end), None), None
+        return with_day_ahead(build_balancing(d, start, end, _balancing_entsoe(start, end), nd), d, start, end, fetch), None
+    return with_day_ahead(build_balancing(d, start, end, _balancing_entsoe(start, end), None), d, start, end, fetch), None
 
 
 def fetch_balancing(day: str | None, force: bool = False) -> dict[str, Any]:
@@ -1955,10 +2062,11 @@ def refresh_balancing() -> bool:
     if ntp.configured():
         nd = ntp.fetch_block(start, end)
         if nd["status"].get("nrv") == "ok":
-            fp = _ntp_fingerprint(nd)
+            # A day-ahead price that arrives later (fetch failed) is news too.
+            fp = f"{_ntp_fingerprint(nd)}|da={len(day_ahead_prices(d, start, end, fetch=False)[0])}"
             if fp == BALANCING_STATE["fp"] and CACHE.get_stale(key, STALE_MAX_SECONDS) is not None:
                 return False
-            CACHE.set(key, build_balancing_ntp(d, start, end, nd), ttl)
+            CACHE.set(key, with_day_ahead(build_balancing_ntp(d, start, end, nd), d, start, end, fetch=False), ttl)
             BALANCING_STATE["fp"] = fp
             return True
         # monotonic() counts from boot and can be small on a fresh machine: no 0.0 sentinel
@@ -1967,7 +2075,7 @@ def refresh_balancing() -> bool:
             return False
         LOG.warning("balancing: netztransparenz without NRV-Saldo (%s); ENTSO-E fallback", nd["status"])
     BALANCING_STATE.update(fp=None, fallback_at=time.monotonic())
-    CACHE.set(key, build_balancing(d, start, end, _balancing_entsoe(start, end), nd), ttl)
+    CACHE.set(key, with_day_ahead(build_balancing(d, start, end, _balancing_entsoe(start, end), nd), d, start, end, fetch=False), ttl)
     return True
 
 
@@ -2274,11 +2382,12 @@ class BackgroundRefresher:
          else int(os.getenv("REFRESH_BALANCING_SECONDS", "180"))),
         ("renewables", int(os.getenv("REFRESH_RENEWABLES_SECONDS", "120"))),
         ("load", int(os.getenv("REFRESH_LOAD_SECONDS", "120"))),  # after renewables: uses them
+        ("day_ahead", 900),  # day-ahead prices for the balancing panel: cached 6 h once complete, so mostly no call
         ("borders", int(os.getenv("REFRESH_BORDERS_SECONDS", "300"))),
         ("outages", int(os.getenv("REFRESH_OUTAGES_SECONDS", "900"))),
     )
     LANES: dict[str, tuple[str, ...]] = {"balancing": ("balancing",), "fast": ("renewables", "load"),
-                                         "slow": ("borders", "outages")}
+                                         "slow": ("day_ahead", "borders", "outages")}
     # Jobs that rebuild another job's panel.
     PANEL_OF: dict[str, str] = {}
     TICK_SECONDS = 5
@@ -2301,6 +2410,7 @@ class BackgroundRefresher:
             "load": lambda: fetch_load(None, True),
             "borders": lambda: fetch_borders(None, DEFAULT_NEIGHBORS, True),
             "outages": lambda: fetch_outages(None, True),
+            "day_ahead": refresh_day_ahead,
         }
 
     @classmethod

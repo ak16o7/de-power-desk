@@ -210,7 +210,7 @@
       <div class="panel-head">
         <div>
           <h2><span data-lang="de">Systembilanz, reBAP &amp; Regelenergie</span><span data-lang="en">System balance, reBAP &amp; balancing energy</span></h2>
-          <p><span data-lang="de">Deutschland gesamt, je Viertelstunde, laut Netzbetreibern. Am Liefertag vorläufig, der reBAP geschätzt; abgerechnet nach etwa zwei Wochen.</span><span data-lang="en">Germany as a whole, per quarter-hour, from the TSOs. Preliminary on the delivery day, the reBAP estimated; settled after about two weeks.</span></p>
+          <p><span data-lang="de">Deutschland gesamt, je Viertelstunde, laut Netzbetreibern, dazu der Day-Ahead-Preis. Am Liefertag vorläufig, der reBAP geschätzt.</span><span data-lang="en">Germany as a whole, per quarter-hour, from the TSOs, with the day-ahead price. Preliminary on the delivery day, the reBAP estimated.</span></p>
         </div>
       </div>
       <div class="chead"></div><div class="chart" id="chSys"></div>
@@ -225,6 +225,8 @@
           <li><b>Systembilanz:</b> NRV-Saldo mit umgekehrtem Vorzeichen, mittlere Leistung je Viertelstunde. Plus = System lang (Überdeckung), minus = System kurz (Unterdeckung).</li>
           <li><b>Betrieblich / abgerechnet:</b> Am Liefertag sind alle Werte betrieblich. Die qualitätsgesicherten Werte erscheinen mehrmals im Monat, etwa zwei Wochen nach dem Liefertag, und ersetzen sie je Viertelstunde.</li>
           <li><b>reBAP:</b> bis zur Abrechnung der Schätzer der Netzbetreiber (AEP-Schätzer), danach der abgerechnete reBAP. Die beiden weichen teils deutlich ab (10.11.2026: im Mittel 15,5 €/MWh, bis 224 €/MWh).</li>
+          <li><b>Day-Ahead:</b> Preis der gekoppelten Day-Ahead-Auktion (SDAC) für DE-LU je Viertelstunde, von ENTSO-E (A44, Sequenz 1; gleich dem Spotpreis auf netztransparenz.de). Steht seit etwa 13 Uhr am Vortag fest. „reBAP − DA“ vergleicht dieselbe Viertelstunde.</li>
+          <li><b>Preisachse:</b> Schlagen einzelne Preise extrem aus, deckt die Achse nur den Großteil der Werte ab (10–90-%-Spanne, je Seite um das 1,5-Fache erweitert). Was darüber hinausgeht, ist am Rand mit ▲/▼ markiert und im Kopf genannt; die Hover-Box zeigt immer den echten Wert.</li>
           <li><b>NRV-Saldo:</b> Saldo des deutschen Netzregelverbunds, also der gesamte Regelbedarf (positiv = Unterdeckung, es wird hochgeregelt).</li>
           <li><b>aFRR / mFRR:</b> tatsächlich aktivierte Regelenergie, Hochregeln minus Tiefregeln, für ganz Deutschland.</li>
           <li><b>Ohne netztransparenz-Zugang:</b> ENTSO-E (A86, A85, A24). Dort stehen dieselben Zahlen später: A86 × 4 = −NRV-Saldo (30.11.2026: im Mittel 1 MW Abweichung), A85 = AEP-Schätzer, der abgerechnete reBAP erst Wochen nach netztransparenz; in A24 fehlt Amprion.</li>
@@ -234,6 +236,8 @@
           <li><b>System balance:</b> NRV balance with the opposite sign, mean power per quarter-hour. Plus = system long (surplus), minus = system short (deficit).</li>
           <li><b>Operational / settled:</b> on the delivery day all values are operational. The quality-assured values are published several times a month, about two weeks after the delivery day, and replace them per quarter-hour.</li>
           <li><b>reBAP:</b> the TSOs' estimate (AEP-Schätzer) until settlement, then the settled reBAP. The two can differ markedly (10 Nov 2026: 15.5 €/MWh on average, up to 224 €/MWh).</li>
+          <li><b>Day-ahead:</b> price of the coupled day-ahead auction (SDAC) for DE-LU per quarter-hour, from ENTSO-E (A44, sequence 1; equal to the spot price on netztransparenz.de). Fixed since about 13:00 the day before. "reBAP − DA" compares the same quarter-hour.</li>
+          <li><b>Price axis:</b> when single prices spike, the axis covers only the bulk of the values (10–90 % range, widened 1.5-fold to each side). What lies beyond is marked ▲/▼ at the edge and named in the head; the hover box always shows the true value.</li>
           <li><b>NRV balance:</b> balance of the German grid control cooperation (Netzregelverbund), i.e. the total balancing need (positive = deficit, upward regulation).</li>
           <li><b>aFRR / mFRR:</b> balancing energy actually activated, upward minus downward, for all of Germany.</li>
           <li><b>Without netztransparenz access:</b> ENTSO-E (A86, A85, A24). It carries the same figures, later: A86 × 4 = −NRV balance (30 Nov 2026: 1 MW apart on average), A85 = AEP-Schätzer, the settled reBAP only weeks after netztransparenz; A24 lacks Amprion.</li>

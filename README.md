@@ -15,9 +15,19 @@ Demo Website: https://de-power-desk.onrender.com/
 | **Residuallast vs. DA** | (Last − EE) Ist minus (Last − EE) DA, dazu der Lastprognosefehler | Zeigt, was konventionelle Kraftwerke und Importe zusätzlich decken müssen |
 | **Netto-Import** | Physischer Fluss, DA-Fahrplan, Gesamtfahrplan (A09/A05). Intraday-XB = Gesamt − DA, Phys. − Fahrplan = physisch − Gesamt | Trennt grenzüberschreitenden Intraday-Handel vom Rest. In der Summe über alle Grenzen ist „Phys. − Fahrplan“ kein Ringfluss (der hebt sich auf), sondern vor allem Regelenergie-Austausch und Redispatch. Leitungen, die den ganzen Tag 0 MW führen, werden markiert. |
 | **Kraftwerke DE** | Nicht verfügbare Leistung in DE-LU, davon ungeplant, Veränderung zum gleichen Zeitpunkt gestern, neue oder geänderte Meldungen der letzten 24 h | Die Veränderung und neue Meldungen sind das Signal, nicht der absolute Bestand |
-| **Systembilanz / reBAP** | Systembilanz in MW (+ lang, − kurz; NRV-Saldo von netztransparenz.de), reBAP (am Liefertag der Schätzer, nach etwa zwei Wochen abgerechnet), aFRR/mFRR; ohne netztransparenz-Zugang ENTSO-E A86/A85 | Ob das System gerade kurz oder lang ist |
+| **Systembilanz / reBAP** | Systembilanz in MW (+ lang, − kurz; NRV-Saldo von netztransparenz.de), reBAP (am Liefertag der Schätzer, nach etwa zwei Wochen abgerechnet) neben dem Day-Ahead-Preis, aFRR/mFRR; ohne netztransparenz-Zugang ENTSO-E A86/A85 | Ob das System gerade kurz oder lang ist |
 
 Die Markierung „bullish/bearish“ ist eine einfache Desk-Heuristik: EE-Abweichung ab ±300 MW, Residuallast ab ±500 MW, Kraftwerks-Δ ab ±300 MW. Sie ist keine Handelsempfehlung.
+
+## Neu in v5.9: Day-Ahead-Preis neben dem reBAP
+
+- **Day-Ahead im reBAP-Diagramm.** Preis der gekoppelten Day-Ahead-Auktion (SDAC) für DE-LU je Viertelstunde, gestrichelt wie jede Day-Ahead-Linie im Desk. Quelle ENTSO-E A44. Für DE-LU liefert ENTSO-E zwei Reihen: Sequenz 1 ist SDAC (15.10.2026: in 96 von 96 Viertelstunden gleich dem Spotpreis auf netztransparenz.de), Sequenz 2 eine andere Auktion (2 von 96 gleich). Vor dem 01.10.2025 stündlich; ein Stundenpreis gilt dann für seine vier Viertelstunden.
+- **Kennzahl „Day-Ahead“** mit „reBAP − DA“ für dieselbe Viertelstunde wie der reBAP daneben.
+- **Kein Mehraufwand im Minutentakt.** Der Preis steht seit etwa 13 Uhr am Vortag fest. Die langsame Spur holt ihn (ein Abruf), danach liegt er 6 Stunden im Cache; die Systembilanz liest nur den Cache, damit ein langsames ENTSO-E (30 s am 01.12.2026) sie nie aufhält. Nach einem Neustart erscheint die Linie spätestens mit der nächsten Minute. Fehlt der Preis oder scheitert der Abruf, bleibt das Panel wie bisher.
+- **Preisachse gegen Ausreißer.** Ein reBAP von 6.742 €/MWh (09.10.2026) oder −6.643 €/MWh (06.04.2026) drückte den Rest des Tages zu einem Strich zusammen. Jetzt deckt die Achse den Großteil der Werte ab: die 10–90-%-Spanne von reBAP und Day-Ahead, je Seite um das 1,5-Fache dieser Spanne erweitert (mindestens 50 €/MWh). Nur was darüber hinausgeht, wird abgeschnitten: Die Linie verlässt das Diagramm, ein ▲/▼ markiert die Viertelstunde am Rand, der Kopf nennt den Extremwert mit Uhrzeit und Anzahl, die Hover-Box zeigt den echten Wert. An normalen Tagen greift das nicht (01.12.2026: Achse wie bisher). Ausgeblendete Linien zählen nicht mit.
+- Negative Zahlen stehen jetzt überall mit echtem Minuszeichen (vorher „-38“ neben „−375“).
+
+Tests: 10 neue in `tests/test_day_ahead.py` (Sequenzwahl am echten Dokument, komprimierte und stündliche Kurven, Cache, Fehler, Systembilanz ohne ENTSO-E-Abruf, Nachziehen der Preise).
 
 ## Neu in v5.9: eine späte Regelzone friert die Seite nicht mehr ein
 
@@ -31,28 +41,30 @@ Die Markierung „bullish/bearish“ ist eine einfache Desk-Heuristik: EE-Abweic
 - **Sicherungen.** Vor jeder Überbrückung müssen die Regelzonen an der jüngsten gemeinsamen Viertelstunde die offizielle Summe treffen (±0,2 %); sonst fehlt eine Regelzone schon länger als das Abfragefenster und es wird nichts gebildet. Eine fehlgeschlagene Abfrage zählt nie als „nicht geliefert“. Scheitert die Überbrückung an ENTSO-E, gilt die letzte gelungene bis zu 30 Minuten weiter. Nach 24 Stunden Funkstille wird nicht mehr geschätzt. Vergangene Tage werden nie überbrückt.
 - **Kosten.** Nur solange die Summe hängt: 4 Abfragen (Regelzonen) plus 1 je fehlender Regelzone (ihre Prognose) je Panel und Aktualisierung, mit Zugang 1 Abfrage bei netztransparenz. `GAPFILL=0` schaltet die Überbrückung ab; die Warnung bleibt.
 
-**Rückrechnung** (`scripts/gapfill_backtest.py`, 20.10.–09.11.2026): Für jede Regelzone, jede Technologie und 455 Lückenbeginne (stündlich) werden die Werte der Regelzone ausgeblendet und die Summe mit demselben Code wie im Betrieb neu gebildet. RMSE der Deutschland-Summe in MW nach Stunden Funkstille; „Signal“ ist die Streuung des echten Day-Ahead-Fehlers, also der Größe, die die Kachel zeigt.
+**Rückrechnung** (`scripts/gapfill_backtest.py`, 20.10.–09.11.2026): Für jede Regelzone, jede Technologie und 455 Lückenbeginne (stündlich) werden die Werte der Regelzone ausgeblendet und die Summe mit demselben Code wie im Betrieb neu gebildet. RMSE der Deutschland-Summe in MW nach Stunden Funkstille. „nur DA“: derselbe Fehler, wenn man für die fehlende Regelzone einfach ihre Day-Ahead-Prognose nimmt (die naheliegende Alternative; hängt nicht von der Lückenlänge ab). „Signal“ ist die Streuung des echten Day-Ahead-Fehlers, also der Größe, die die Kachel zeigt.
 
-| Ausgeblendet | Größe | Verfahren | 1 h | 2 h | 4 h | 6 h | 12 h | 24 h | Signal |
-|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| Amprion | Solar (Tagstunden) | netztransparenz × Verhältnis | 202 | 211 | 221 | 226 | 226 | 220 | 1856 |
-| Amprion | Solar (Tagstunden) | ohne netztransparenz | 346 | 544 | 675 | 664 | 674 | 685 | 1856 |
-| Amprion | Wind Onshore | Prognose + Fehler | 221 | 335 | 448 | 493 | 534 | 538 | 1684 |
-| Amprion | Last | Prognose + Fehler | 830 | 877 | 992 | 1041 | 1126 | 1184 | 1778 |
-| Amprion | **Wind + Solar** | zusammen | 253 | 353 | 455 | 499 | 540 | 542 | 2229 |
-| Amprion | **Residuallast** | zusammen | 895 | 986 | 1140 | 1212 | 1306 | 1355 | 2688 |
-| 50Hertz | Wind + Solar | zusammen | 322 | 451 | 566 | 604 | 607 | 607 | 2229 |
-| TenneT | Wind + Solar | zusammen | 521 | 743 | 954 | 1037 | 1045 | 1062 | 2229 |
-| TransnetBW | Wind + Solar | zusammen | 130 | 153 | 172 | 176 | 174 | 167 | 2229 |
-| 50Hertz | Residuallast | zusammen | 477 | 703 | 940 | 1075 | 1214 | 1276 | 2688 |
-| TenneT | Residuallast | zusammen | 682 | 987 | 1294 | 1458 | 1639 | 1671 | 2688 |
-| TransnetBW | Residuallast | zusammen | 205 | 291 | 377 | 409 | 435 | 450 | 2688 |
+| Ausgeblendet | Größe | Verfahren | 1 h | 2 h | 4 h | 6 h | 12 h | 24 h | nur DA | Signal |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Amprion | Solar (Tagstunden) | netztransparenz × Verhältnis | 202 | 211 | 221 | 226 | 226 | 220 | 679 | 1856 |
+| Amprion | Solar (Tagstunden) | ohne netztransparenz | 346 | 544 | 675 | 664 | 674 | 685 | 679 | 1856 |
+| Amprion | Wind Onshore | Prognose + Fehler | 221 | 335 | 448 | 493 | 534 | 538 | 625 | 1684 |
+| Amprion | Last | Prognose + Fehler | 830 | 877 | 992 | 1041 | 1126 | 1184 | 1211 | 1778 |
+| Amprion | **Wind + Solar** | zusammen | 253 | 353 | 455 | 499 | 540 | 542 | 736 | 2229 |
+| Amprion | **Residuallast** | zusammen | 895 | 986 | 1140 | 1212 | 1306 | 1355 | 1386 | 2688 |
+| 50Hertz | Wind + Solar | zusammen | 322 | 451 | 566 | 604 | 607 | 607 | 745 | 2229 |
+| TenneT | Wind + Solar | zusammen | 521 | 743 | 954 | 1037 | 1045 | 1062 | 1387 | 2229 |
+| TransnetBW | Wind + Solar | zusammen | 130 | 153 | 172 | 176 | 174 | 167 | 306 | 2229 |
+| 50Hertz | Residuallast | zusammen | 477 | 703 | 940 | 1075 | 1214 | 1276 | 1288 | 2688 |
+| TenneT | Residuallast | zusammen | 682 | 987 | 1294 | 1458 | 1639 | 1671 | 2120 | 2688 |
+| TransnetBW | Residuallast | zusammen | 205 | 291 | 377 | 409 | 435 | 450 | 607 | 2688 |
 
 Lesart und Grenzen:
 
 - Fehlt Amprion, liegt der Fehler der Wind-und-Solar-Summe bei 11 % (1 h) bis 24 % (24 h) des Signals. Eine Abweichung von 300 MW ist nach vier Stunden Lücke nicht mehr von null zu unterscheiden; eine von 2 GW schon.
 - Die Residuallast ist deutlich gröber (33–50 % des Signals), weil die Last einer Regelzone sich aus den anderen nicht ableiten lässt. Sie ist ein Anhaltspunkt, kein Messwert.
-- Fehlt TenneT (43 % des Onshore-Winds, der größte Teil des Offshore-Winds), ist die Schätzung nach wenigen Stunden kaum besser als die Prognose. Offshore hat nur zwei Regelzonen; dort gibt es keinen Quervergleich.
+- **Gegen „nur DA“:** In der ersten Stunde ist die Schätzung 1,5- bis 3-mal genauer (bei der Last am wenigsten), Solar mit netztransparenz den ganzen Tag rund dreimal. Danach schrumpft der Vorsprung: Amprion-Solar ohne netztransparenz ist nach etwa vier Stunden gleichauf mit der Prognose, bei Amprion und 50Hertz auch Last und Residuallast nach 24 Stunden; bei TenneT und TransnetBW bleibt die Residuallast gut 20 % besser. Einzelne Größen liegen nach 24 Stunden leicht darüber (50Hertz: Solar ohne netztransparenz 776 statt 721 MW, Wind 620 statt 582 MW; nicht in der Tabelle); die Summen Wind + Solar bleiben überall darunter.
+- Fehlt TenneT (43 % des Onshore-Winds, der größte Teil des Offshore-Winds), bleibt der Fehler am größten, rund 1 GW nach vier Stunden, aber unter TenneTs eigener Prognose. Offshore hat nur zwei Regelzonen; dort gibt es keinen Quervergleich.
+- **Erster echter Fall, 01.12.2026:** Amprion-Solar fehlte auf ENTSO-E und netztransparenz von 30.11. 23:15 bis zum Nachmittag, also galt das Verfahren ohne netztransparenz. Gegen die später gelieferten Werte: Fehler der Deutschland-Solarsumme 163 MW (33 Tagesviertelstunden 08:00–16:00), höchstens 377 MW; Amprions Prognose allein hätte 118 MW gehabt. Die Kachel hätte um 12:00 +1,19 GW über Day-Ahead gezeigt, echt waren +1,03 GW.
 - Die Stichprobe sind drei Herbstwochen. Regeln Direktvermarkter Solar bei negativen Preisen ab, während die fest vergüteten Anlagen weiterlaufen, verschiebt sich das Verhältnis zur netztransparenz-Hochrechnung. Das kommt vor allem im Sommer vor und ist hier nicht geprüft.
 - Die Tabelle ist in-sample: An dieser Stichprobe gewählt wurden die Abklingzeit (8 h aus 2/4/8 h) und das Verfahren je Größe (Quervergleich bei Wind und Solar ja, bei Last nein; netztransparenz bei Solar ja, bei Wind nein). Auf neuen Daten ist mit etwas größeren Fehlern zu rechnen.
 

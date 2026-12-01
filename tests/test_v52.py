@@ -65,7 +65,7 @@ class RefresherTests(unittest.TestCase):
     def test_first_tick_runs_everything_in_order_renewables_before_load(self):
         r, order = self.make()
         ran = r.run_once(now=1000.0)
-        self.assertEqual(ran, ['balancing', 'renewables', 'load', 'borders', 'outages'])
+        self.assertEqual(ran, ['balancing', 'renewables', 'load', 'day_ahead', 'borders', 'outages'])
         self.assertLess(order.index('renewables'), order.index('load'))
 
     def test_intervals_are_respected(self):
@@ -85,7 +85,7 @@ class RefresherTests(unittest.TestCase):
         r, order = self.make(fail='borders')
         with self.assertLogs('de_power_desk', level='WARNING'):
             r.run_once(now=1.0)
-        self.assertEqual(order, ['balancing', 'renewables', 'load', 'borders', 'outages'])
+        self.assertEqual(order, ['balancing', 'renewables', 'load', 'day_ahead', 'borders', 'outages'])
         self.assertIn('borders', r.last_error)
         self.assertIn('outages', r.last_ok)
 

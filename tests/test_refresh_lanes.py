@@ -38,7 +38,7 @@ class LaneTests(unittest.TestCase):
         r.jobs = lambda: {n: (lambda: None) for n, _ in r.SCHEDULE}
         self.assertEqual(r.run_once(now=10.0, lane='balancing'), ['balancing'])
         self.assertEqual(r.run_once(now=10.0, lane='fast'), ['renewables', 'load'])
-        self.assertEqual(r.run_once(now=10.0, lane='slow'), ['borders', 'outages'])
+        self.assertEqual(r.run_once(now=10.0, lane='slow'), ['day_ahead', 'borders', 'outages'])  # DA prices first: one quick call
 
     def test_slow_entsoe_answers_do_not_hold_up_the_balancing_lane(self):
         r = m.BackgroundRefresher()
