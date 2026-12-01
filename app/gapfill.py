@@ -25,10 +25,10 @@ last value at t0 (F = M's own day-ahead forecast, w = exp(-h / TAU)):
              ENTSO-E / Hochrechnung ratio of the 24 h before the gap.
 
 Backtest 20.10.-09.11.2026 (scripts/gapfill_backtest.py, every area hidden
-in turn, every gap length): see README. Chosen on that sample: TAU = 8 h
+in turn, every gap length): see CHANGELOG, 5.9.0. Chosen on that sample: TAU = 8 h
 among 2/4/8 h, and which method each quantity gets (cross term for wind and
 solar but not for load, where it made things worse; netztransparenz for
-solar but not for wind). The README table is therefore in-sample.
+solar but not for wind). The backtest table is therefore in-sample.
 """
 from __future__ import annotations
 
