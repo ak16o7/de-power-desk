@@ -12,7 +12,7 @@
   <!-- Stored theme and language before first paint (no flash). Language: stored
        choice, else the browser language (German -> de, anything else -> en). -->
   <script>try{var d=document.documentElement,t=localStorage.getItem('dpd-theme'),l=localStorage.getItem('dpd-lang');d.dataset.theme=(t==='light'||t==='dark')?t:(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');d.lang=(l==='de'||l==='en')?l:(/^de\b/i.test(navigator.language||'de')?'de':'en');}catch(e){}</script>
-  <link rel="stylesheet" href="/static/style.css?v=5.10.1" />
+  <link rel="stylesheet" href="/static/style.css?v=5.10.2" />
   <script src="/static/plotly.min.js?v=3.3.1"></script>
 </head>
 <body data-refresh="__REFRESH_SECONDS__">
@@ -262,6 +262,6 @@
     <div class="copy">© <span id="year">2026</span> Kaan Akdere · DE Power Desk</div>
   </footer>
 </main>
-<script src="/static/app.js?v=5.10.1"></script>
+<script src="/static/app.js?v=5.10.2"></script>
 </body>
 </html>

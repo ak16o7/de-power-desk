@@ -1394,7 +1394,7 @@
     $('day').max = new Date(Date.now() + 2 * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
     // Tap anywhere on the date opens the picker (small phones hide its icon).
     $('day').addEventListener('click', () => { try { $('day').showPicker(); } catch (_) { /* older browsers: native behaviour */ } });
-    $('day').addEventListener('change', () => { state.followToday = $('day').value === todayBerlin(); $('flowBorder').length = 1; state.zoom = {}; loadAll(); });
+    $('day').addEventListener('change', () => { state.followToday = $('day').value === todayBerlin(); $('flowBorder').length = 1; state.zoom = {}; renderLive(); loadAll(); });
     $('today').addEventListener('click', () => { state.followToday = true; $('day').value = todayBerlin(); state.zoom = {}; loadAll(); });
     // Back to the tab, the phone unlocked, the network back: check at once.
     const catchUp = () => { if (document.visibilityState === 'visible') { state.due = 0; tick(); } };

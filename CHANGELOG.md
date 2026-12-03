@@ -2,6 +2,10 @@
 
 Neueste Version zuerst.
 
+## 5.10.2 · Live-Box verschwindet sofort beim Wechsel auf einen anderen Tag
+
+Lief beim Wechsel des Tages gerade eine Aktualisierung, blieb die Live-Box stehen, bis der neue Tag geladen war.
+
 ## 5.10.1 · Live-Box neu: Minutenchart und Ampel statt Prognose
 
 Die Box aus 5.10.0 bestand aus 30 Minutenkacheln, die meist nur graue Striche zeigten: 70 % aller Minuten liegen zwischen −500 und +500 MW, und dafür veröffentlichen die Netzbetreiber keinen Wert (60 Tage bis 02.12.2026). Die Richtungsprognose stand als Schlagzeile da, obwohl sie über alle Viertelstunden nur 63 % traf, „immer kurz“ 59 %. Anfang Dezember war das System in 76 % der Viertelstunden kurz, ein Regime, auf das das Modell nicht trainiert ist. Die Live-Trefferquote „13 von 13“ beruhte auf zu wenigen Fällen.
