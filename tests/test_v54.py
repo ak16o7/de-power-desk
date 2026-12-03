@@ -115,7 +115,8 @@ class FrontendV54Tests(unittest.TestCase):
         self.assertIn("s['Net imbalance volume nowcast']", js)
         self.assertIn("bk(tr('prelim')", js)                  # v5.7: key in the chart head, band in the chart
         self.assertIn("prelim: ['vorläufig', 'preliminary']", js)
-        self.assertNotIn("pattern:", js)                       # no hatching (v5.4.1)
+        bars = js[js.index("const bars = ("):js.index("return [trace(p, pos, names[0]), trace(n, neg, names[1])];")]
+        self.assertNotIn("pattern:", bars)                     # no hatching of preliminary bars (v5.4.1)
         self.assertIn("prelimSet", js)                          # same bar traces, per-point styling
         self.assertIn("opacity: arr.map((q) => (isPre(q) ? PRELIM_OPACITY : 1))", js)
 

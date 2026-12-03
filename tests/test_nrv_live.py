@@ -96,7 +96,7 @@ class LiveTests(unittest.TestCase):
     def setUp(self):
         m.CACHE.clear()
 
-    def test_last_hour_cells_and_quarter_counts(self):
+    def test_hour_up_to_now_and_the_published_frontier(self):
         now = datetime(2026, 12, 3, 17, 51, 30, tzinfo=UTC)          # 18:51:30 Berlin
         newest_end = datetime(2026, 12, 3, 17, 49, tzinfo=UTC)       # published up to 18:49
         mins = minutes_until(newest_end, ntp.DEADBAND, n=90)
@@ -107,21 +107,15 @@ class LiveTests(unittest.TestCase):
         with patch.object(m.ntp, 'configured', return_value=True):
             live = m.build_nrv_live(now, mins, {newest_end: "GREEN_POS"})
         self.assertEqual(live["status"], "ok")
-        self.assertEqual((live["start"][11:16], live["end"][11:16]), ("18:00", "19:00"))
-        self.assertEqual(live["delay_s"], 150)
-        states = [c["state"] for c in live["minutes"]]
-        self.assertEqual(len(states), 60)                            # 18:00-18:59
-        self.assertEqual(states[47:49], ["long", "short"])
-        self.assertEqual(states[44], "missing")
-        self.assertEqual(states[49:], ["pending"] * 11)
-        q = live["quarters"]
-        self.assertEqual([x["start"][11:16] for x in q], ["18:00", "18:15", "18:30", "18:45"])
-        self.assertEqual([x["running"] for x in q], [False, False, False, True])
-        self.assertEqual({k: q[3][k] for k in ("published", "short", "long", "deadband", "missing")},
-                         {"published": 4, "short": 1, "long": 1, "deadband": 2, "missing": 0})
-        self.assertEqual(q[3]["peak"], {"t": live["minutes"][48]["t"], "v": 800})
-        self.assertEqual((q[2]["missing"], q[2]["published"], q[2]["peak"]), (1, 14, None))
-        self.assertEqual((q[0]["short"], q[0]["published"]), (0, 15))
+        self.assertEqual(live["start"][11:16], "17:51")
+        self.assertEqual((live["newest_minute_end"][11:16], live["delay_s"]), ("18:49", 150))
+        cells = live["minutes"]
+        self.assertEqual((len(cells), cells[0]["t"][11:16], cells[-1]["t"][11:16]), (61, "17:51", "18:51"))
+        states = [c["state"] for c in cells]
+        self.assertEqual(states[56:58], ["long", "short"])            # 18:47, 18:48
+        self.assertEqual(states[-3:], ["pending"] * 3)                # 18:49, 18:50, running 18:51
+        self.assertEqual((states[53], live["missing"]), ("missing", 1))
+        self.assertNotIn("short", states[:56])
         self.assertEqual(live["ampel"]["side"], "short")
 
     def test_ampel_failure_keeps_the_minutes(self):

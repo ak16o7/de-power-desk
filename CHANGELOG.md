@@ -2,6 +2,16 @@
 
 Neueste Version zuerst.
 
+## 5.10.3 · Live-Box schlank: ein Chart mit Meldegrenze, Ampel in der Kopfzeile
+
+Die vier Kacheln unter dem Minutenchart wiederholten, was der Chart schon zeigt, und brauchten zusammen rund 330 px. Der Streifen „noch offen“ hatte keine Uhrzeit, rechts davon lag bis zum Ende der Viertelstunde leere Zukunft.
+
+- Der Chart zeigt die Stunde bis jetzt, 130 px hoch, ohne Kacheln.
+- Eine senkrechte Linie markiert, bis wohin gemeldet ist: „gemeldet bis 00:40 · 3 min Verzug“. Links davon ist jede Minute gemeldet, als Wert oder als „-“ im Band ±500 MW. Rechts davon bis jetzt ist schraffiert, Tooltip je Minute „noch nicht gemeldet“. Fehlt links der Linie eine Minute, ist sie gelb schraffiert und steht in der Legende.
+- Die Ampel steht in der Kopfzeile: „Ampel blau · seit 23:15“, im Tooltip die Schwellen.
+
+Tests: Ein Test zum Day-Ahead-Preis setzte Daten auf 10:00 des laufenden Tages und schlug deshalb vor 10:00 fehl; er nimmt jetzt die erste Viertelstunde des Tages.
+
 ## 5.10.2 · Live-Box verschwindet sofort beim Wechsel auf einen anderen Tag
 
 Lief beim Wechsel des Tages gerade eine Aktualisierung, blieb die Live-Box stehen, bis der neue Tag geladen war.

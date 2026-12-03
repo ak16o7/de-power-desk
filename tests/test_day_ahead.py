@@ -125,7 +125,7 @@ class PanelTests(unittest.TestCase):
 
     def test_balancing_refresh_does_not_wait_for_entsoe_and_picks_the_prices_up_later(self):
         start, end, d = m.day_bounds(None)
-        t = start + 40 * m.Q15
+        t = start          # the first quarter-hour: never in the future, whatever the time of day (10:00 failed before 10:00)
         nd = {**block(), 'nrv': {t: -310.0}, 'aep': {t: 291.38}, 'afrr_up': {}, 'afrr_down': {}, 'mfrr_up': {}, 'mfrr_down': {}}
         with patch.object(m.ntp, 'configured', return_value=True), patch.object(m.ntp, 'fetch_block', return_value=nd), \
                 patch.object(m, 'entsoe_request', side_effect=AssertionError('balancing must not call ENTSO-E')):

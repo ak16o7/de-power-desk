@@ -12,7 +12,7 @@
   <!-- Stored theme and language before first paint (no flash). Language: stored
        choice, else the browser language (German -> de, anything else -> en). -->
   <script>try{var d=document.documentElement,t=localStorage.getItem('dpd-theme'),l=localStorage.getItem('dpd-lang');d.dataset.theme=(t==='light'||t==='dark')?t:(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');d.lang=(l==='de'||l==='en')?l:(/^de\b/i.test(navigator.language||'de')?'de':'en');}catch(e){}</script>
-  <link rel="stylesheet" href="/static/style.css?v=5.10.2" />
+  <link rel="stylesheet" href="/static/style.css?v=5.10.3" />
   <script src="/static/plotly.min.js?v=3.3.1"></script>
 </head>
 <body data-refresh="__REFRESH_SECONDS__">
@@ -215,7 +215,6 @@
       </div>
       <div class="live" id="liveSys" hidden>
         <div class="chead"></div><div class="livechart" id="chLive"></div>
-        <div class="metrics" id="mLive"></div>
       </div>
       <div class="chead"></div><div class="chart" id="chSys"></div>
       <div class="chead"></div><div class="chart" id="chRebap"></div>
@@ -226,7 +225,7 @@
         <summary><span data-lang="de">Quellen &amp; Methodik</span><span data-lang="en">Sources &amp; methodology</span></summary>
         <ul data-lang="de">
           <li><b>Quelle:</b> netztransparenz.de, die gemeinsame Plattform der vier Übertragungsnetzbetreiber. Dort erscheinen die Werte zuerst: NRV-Saldo und Regelenergie etwa 7 Minuten nach Ende der Viertelstunde, der reBAP-Schätzer etwa 21 Minuten danach (gemessen 30.11.2026).</li>
-          <li><b>Systemlage live:</b> NRV-Saldo je Minute von netztransparenz.de, etwa 2 Minuten verzögert, für die letzte Stunde, mit dem Vorzeichen der Systembilanz darunter (+ lang, − kurz). Werte zwischen −500 und +500 MW veröffentlichen die Netzbetreiber nur als „-“; im Chart ist das die graue Fläche. Dazu die NRV-Saldo-Ampel der Netzbetreiber, jede Minute neu, etwa 1 Minute verzögert: gleitender 5-Minuten-Mittelwert des NRV-Saldos, blau bis ±500 MW, grün bis 60 %, gelb bis 80 % der dimensionierten Regelreserve (aFRR und mFRR), darüber rot. Information zur Systemlage, keine Handelsempfehlung: Bewusste Bilanzkreisabweichungen sind in Deutschland unzulässig.</li>
+          <li><b>Systemlage live:</b> NRV-Saldo je Minute von netztransparenz.de, etwa 2 Minuten verzögert, für die Stunde bis jetzt, mit dem Vorzeichen der Systembilanz darunter (+ lang, − kurz). Werte zwischen −500 und +500 MW veröffentlichen die Netzbetreiber nur als „-“; im Chart ist das die graue Fläche. Die senkrechte Linie zeigt, bis wohin gemeldet ist; rechts davon ist schraffiert, was noch fehlt. Dazu die NRV-Saldo-Ampel der Netzbetreiber, jede Minute neu, etwa 1 Minute verzögert: gleitender 5-Minuten-Mittelwert des NRV-Saldos, blau bis ±500 MW, grün bis 60 %, gelb bis 80 % der dimensionierten Regelreserve (aFRR und mFRR), darüber rot. Information zur Systemlage, keine Handelsempfehlung: Bewusste Bilanzkreisabweichungen sind in Deutschland unzulässig.</li>
           <li><b>Systembilanz:</b> NRV-Saldo mit umgekehrtem Vorzeichen, mittlere Leistung je Viertelstunde. Plus = System lang (Überdeckung), minus = System kurz (Unterdeckung).</li>
           <li><b>Betrieblich / abgerechnet:</b> Am Liefertag sind alle Werte betrieblich. Die qualitätsgesicherten Werte erscheinen mehrmals im Monat, etwa zwei Wochen nach dem Liefertag, und ersetzen sie je Viertelstunde.</li>
           <li><b>reBAP:</b> bis zur Abrechnung der Schätzer der Netzbetreiber (AEP-Schätzer), danach der abgerechnete reBAP. Die beiden weichen teils deutlich ab (10.11.2026: im Mittel 15,5 €/MWh, bis 224 €/MWh).</li>
@@ -238,7 +237,7 @@
         </ul>
         <ul data-lang="en">
           <li><b>Source:</b> netztransparenz.de, the joint platform of the four transmission system operators. The figures appear there first: NRV balance and balancing energy about 7 minutes after the end of the quarter-hour, the reBAP estimate about 21 minutes after it (measured 30 Nov 2026).</li>
-          <li><b>Live system state:</b> NRV balance per minute from netztransparenz.de, about 2 minutes delayed, for the last hour, with the sign of the system balance below (+ long, − short). Values between −500 and +500 MW are published by the TSOs only as "-"; in the chart that is the grey band. Plus the TSOs' NRV traffic light, recalculated every minute, about 1 minute delayed: 5-minute moving average of the NRV balance, blue up to ±500 MW, green up to 60 %, yellow up to 80 % of the dimensioned balancing reserve (aFRR and mFRR), red above. Information on the system state, not a trading recommendation: deliberate balancing-group deviations are not allowed in Germany.</li>
+          <li><b>Live system state:</b> NRV balance per minute from netztransparenz.de, about 2 minutes delayed, for the hour up to now, with the sign of the system balance below (+ long, − short). Values between −500 and +500 MW are published by the TSOs only as "-"; in the chart that is the grey band. The vertical line shows how far values are published; hatched to its right is what is still missing. Plus the TSOs' NRV traffic light, recalculated every minute, about 1 minute delayed: 5-minute moving average of the NRV balance, blue up to ±500 MW, green up to 60 %, yellow up to 80 % of the dimensioned balancing reserve (aFRR and mFRR), red above. Information on the system state, not a trading recommendation: deliberate balancing-group deviations are not allowed in Germany.</li>
           <li><b>System balance:</b> NRV balance with the opposite sign, mean power per quarter-hour. Plus = system long (surplus), minus = system short (deficit).</li>
           <li><b>Operational / settled:</b> on the delivery day all values are operational. The quality-assured values are published several times a month, about two weeks after the delivery day, and replace them per quarter-hour.</li>
           <li><b>reBAP:</b> the TSOs' estimate (AEP-Schätzer) until settlement, then the settled reBAP. The two can differ markedly (10 Nov 2026: 15.5 €/MWh on average, up to 224 €/MWh).</li>
@@ -262,6 +261,6 @@
     <div class="copy">© <span id="year">2026</span> Kaan Akdere · DE Power Desk</div>
   </footer>
 </main>
-<script src="/static/app.js?v=5.10.2"></script>
+<script src="/static/app.js?v=5.10.3"></script>
 </body>
 </html>
