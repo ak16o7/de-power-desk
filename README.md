@@ -19,7 +19,7 @@ Live-Version: https://de-power-desk.onrender.com
 | Residuallast vs. DA | (Last − Wind − Solar) Ist minus Day-Ahead |
 | Netto-Import | Physischer Fluss, DA-Fahrplan und Gesamtfahrplan über 11 Grenzen |
 | Kraftwerke | Nicht verfügbare Leistung in DE-LU, davon ungeplant, Veränderung zu gestern. Im Panel zusätzlich FR, NL und BE |
-| Systembilanz / reBAP | NRV-Saldo, reBAP und Day-Ahead-Preis, aFRR und mFRR. Darüber live der NRV-Saldo je Minute und die Richtung der nächsten noch handelbaren Viertelstunde |
+| Systembilanz / reBAP | NRV-Saldo, reBAP und Day-Ahead-Preis, aFRR und mFRR. Darüber live der NRV-Saldo je Minute der letzten Stunde und die NRV-Saldo-Ampel |
 
 Unter den Kacheln zeigen die Panels den Verlauf des ganzen Liefertags. Fehlende Werte bleiben leer statt 0, vorläufige und geschätzte Werte sind markiert. Liefert eine Regelzone ihre Daten zu spät, schätzt der Desk ihren Anteil und zeigt eine Warnung.
 
@@ -28,7 +28,7 @@ Unter den Kacheln zeigen die Panels den Verlauf des ganzen Liefertags. Fehlende 
 | Panel | Quelle | Abruf |
 |---|---|---|
 | Systembilanz, reBAP, Regelenergie | netztransparenz.de, ohne Zugang ENTSO-E A86/A85/A24 | jede Minute |
-| Systemlage live | netztransparenz.de, NRV-Saldo je Minute | alle 30 Sekunden |
+| Systemlage live | netztransparenz.de, NRV-Saldo je Minute und NRV-Saldo-Ampel | alle 30 Sekunden |
 | Erneuerbare | ENTSO-E A75, A69 | jede Minute |
 | Last | ENTSO-E A65 | jede Minute |
 | Grenzflüsse | ENTSO-E A11, A09 | alle 2 Minuten |
@@ -74,7 +74,7 @@ pip install -r requirements-dev.txt
 python -m unittest discover -s tests
 ```
 
-Die Tests laufen offline gegen gespeicherte ENTSO-E-Dokumente. Für Abgleiche mit den echten Quellen gibt es `scripts/live_smoke.py` (ENTSO-E), `scripts/ntp_check.py` (netztransparenz) und `scripts/gapfill_backtest.py` (Rückrechnung der Schätzung). `scripts/nrv_direction_fit.py` passt das Richtungsmodell der Live-Box neu an.
+Die Tests laufen offline gegen gespeicherte ENTSO-E-Dokumente. Für Abgleiche mit den echten Quellen gibt es `scripts/live_smoke.py` (ENTSO-E), `scripts/ntp_check.py` (netztransparenz) und `scripts/gapfill_backtest.py` (Rückrechnung der Schätzung). `scripts/nrv_direction_fit.py` passt das Richtungsmodell für den NRV-Saldo neu an.
 
 ## Aufbau
 
@@ -84,7 +84,7 @@ app/
   ntp.py         netztransparenz.de-Client
   gapfill.py     Schätzung einer verspäteten Regelzone
   quality.py     Vollständigkeit je Panel
-  nrv_direction.json  Gewichte des Richtungsmodells der Live-Box
+  nrv_direction.json  Richtungsmodell für den NRV-Saldo (nicht auf der Seite, zur Auswertung)
   static/        app.js, style.css, Plotly
   templates/     index.html
 scripts/         Demo-Server, Live-Abgleiche, Rückrechnung

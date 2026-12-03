@@ -1,4 +1,4 @@
-"""Live box: minute NRV of the running quarter-hour and the direction of the next tradable one."""
+"""Live box: minute NRV of the last hour and the NRV traffic light; the direction model (not shown) is still tested."""
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
@@ -61,32 +61,75 @@ class DirectionTests(unittest.TestCase):
         self.assertEqual(x[:8], [1.0, 1.8, 1.0, 0.3, 2.0, 0.0, 0.0, 1.0])
 
 
+class AmpelTests(unittest.TestCase):
+    def test_parse(self):
+        got = ntp.parse_traffic_light('[{"From": "2026-12-03T22:30:00Z", "To": "2026-12-03T22:31:00Z", "Value": "GREEN_POS"},'
+                                      ' {"From": "2026-12-03T22:31:00Z", "To": "2026-12-03T22:32:00Z", "Value": "N.A."}]')
+        self.assertEqual(got, {datetime(2026, 12, 3, 22, 30, tzinfo=UTC): "GREEN_POS", datetime(2026, 12, 3, 22, 31, tzinfo=UTC): "N.A."})
+        with self.assertRaises(RuntimeError):
+            ntp.parse_traffic_light('{"message": "changed"}')
+
+    def test_states(self):
+        self.assertEqual(m.ampel_state("BLUE"), {"level": "blue", "side": None, "value": "BLUE"})
+        self.assertEqual(m.ampel_state("GREEN_POS")["side"], "short")    # deficit
+        self.assertEqual(m.ampel_state("RED_NEG")["side"], "long")       # surplus
+        self.assertEqual(m.ampel_state("YELLOW_POS")["level"], "yellow")
+        self.assertIsNone(m.ampel_state("N.A."))
+        self.assertIsNone(m.ampel_state(None))
+
+    def test_newest_valid_value_and_since(self):
+        t0 = datetime(2026, 12, 3, 22, 20, tzinfo=UTC)
+        lights = {t0 + j * MIN: v for j, v in enumerate(["BLUE", "GREEN_POS", "GREEN_POS", "GREEN_POS", "N.A."])}
+        a = m.live_ampel(lights, t0 + 5 * MIN + 30 * timedelta(seconds=1))
+        self.assertEqual((a["level"], a["side"]), ("green", "short"))
+        self.assertEqual(a["since"][11:16], "23:21")                     # Berlin
+        self.assertFalse(a["since_open"])                                # BLUE before it
+        self.assertTrue(m.live_ampel({t0: "BLUE", t0 + MIN: "BLUE"}, t0 + 2 * MIN)["since_open"])
+        self.assertEqual(a["minute_end"][11:16], "23:24")
+        self.assertEqual(a["delay_s"], 90)
+        self.assertFalse(a["stale"])
+        self.assertTrue(m.live_ampel(lights, t0 + 30 * MIN)["stale"])
+        self.assertIsNone(m.live_ampel({t0: "N.A."}, t0))
+
+
 class LiveTests(unittest.TestCase):
     def setUp(self):
         m.CACHE.clear()
 
-    def test_cells_and_next_quarter_hours(self):
+    def test_last_hour_cells_and_quarter_counts(self):
         now = datetime(2026, 12, 3, 17, 51, 30, tzinfo=UTC)          # 18:51:30 Berlin
         newest_end = datetime(2026, 12, 3, 17, 49, tzinfo=UTC)       # published up to 18:49
-        mins = minutes_until(newest_end, ntp.DEADBAND)
-        mins[newest_end - MIN] = 800.0
-        mins[newest_end - 2 * MIN] = -650.0
-        mins[newest_end - 5 * MIN] = None                            # one missing minute
+        mins = minutes_until(newest_end, ntp.DEADBAND, n=90)
+        mins[newest_end - MIN] = 800.0                               # 18:48 short
+        mins[newest_end - 2 * MIN] = -650.0                          # 18:47 long
+        mins[newest_end - 5 * MIN] = None                            # 18:44 missing
+        mins[datetime(2026, 12, 3, 16, 50, tzinfo=UTC)] = 1500.0     # 17:50 Berlin: before the window
         with patch.object(m.ntp, 'configured', return_value=True):
-            live = m.build_nrv_live(now, mins)
+            live = m.build_nrv_live(now, mins, {newest_end: "GREEN_POS"})
         self.assertEqual(live["status"], "ok")
-        self.assertEqual(live["running_start"][11:16], "18:45")
+        self.assertEqual((live["start"][11:16], live["end"][11:16]), ("18:00", "19:00"))
         self.assertEqual(live["delay_s"], 150)
         states = [c["state"] for c in live["minutes"]]
-        self.assertEqual(len(states), 30)                            # 18:30-18:59
-        self.assertEqual(states[17:19], ["long", "short"])          # 18:47, 18:48
-        self.assertEqual(states[14], "missing")                     # 18:44
-        self.assertEqual(states[19:], ["pending"] * 11)             # 18:49 on
-        nxt = live["next"]
-        self.assertEqual([x["start"][11:16] for x in nxt], ["19:00", "19:15"])
-        self.assertEqual([x["gate_closure"][11:16] for x in nxt], ["18:55", "19:10"])
-        self.assertEqual([x["k"] for x in nxt], [11, 26])
-        self.assertEqual(nxt[1]["reason"], "early")
+        self.assertEqual(len(states), 60)                            # 18:00-18:59
+        self.assertEqual(states[47:49], ["long", "short"])
+        self.assertEqual(states[44], "missing")
+        self.assertEqual(states[49:], ["pending"] * 11)
+        q = live["quarters"]
+        self.assertEqual([x["start"][11:16] for x in q], ["18:00", "18:15", "18:30", "18:45"])
+        self.assertEqual([x["running"] for x in q], [False, False, False, True])
+        self.assertEqual({k: q[3][k] for k in ("published", "short", "long", "deadband", "missing")},
+                         {"published": 4, "short": 1, "long": 1, "deadband": 2, "missing": 0})
+        self.assertEqual(q[3]["peak"], {"t": live["minutes"][48]["t"], "v": 800})
+        self.assertEqual((q[2]["missing"], q[2]["published"], q[2]["peak"]), (1, 14, None))
+        self.assertEqual((q[0]["short"], q[0]["published"]), (0, 15))
+        self.assertEqual(live["ampel"]["side"], "short")
+
+    def test_ampel_failure_keeps_the_minutes(self):
+        now = datetime(2026, 12, 3, 17, 51, 30, tzinfo=UTC)
+        with patch.object(m.ntp, 'configured', return_value=True), \
+                patch.object(m.ntp, 'fetch_traffic_light', side_effect=RuntimeError('HTTP 500')), self.assertLogs('de_power_desk', level='WARNING'):
+            live = m.build_nrv_live(now, minutes_until(now.replace(second=0) - MIN, ntp.DEADBAND))
+        self.assertEqual((live["status"], live["ampel"]), ("ok", None))
 
     def test_without_credentials_nothing_is_fetched(self):
         with patch.object(m.ntp, 'configured', return_value=False), patch.object(m.ntp, 'fetch_minutes') as f:

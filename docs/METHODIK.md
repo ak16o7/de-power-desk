@@ -20,15 +20,21 @@ Spätere Stände: A40 ist der feste Stand von 08:00 am Liefertag, A18 die laufen
 
 ## Systemlage live
 
-Die Box über dem Systembilanz-Chart lädt alle 30 Sekunden den NRV-Saldo je Minute von netztransparenz.de (`NrvSaldo/nrvSaldoMinute/Betrieblich`). Ein Minutenwert erscheint etwa 2 Minuten nach seinem Ende. Werte zwischen −500 und +500 MW veröffentlichen die Netzbetreiber nur als „-“; die Box zeigt sie grau und das Modell rechnet sie als 0.
+Die Box über dem Systembilanz-Chart lädt alle 30 Sekunden den NRV-Saldo je Minute (`NrvSaldo/nrvSaldoMinute/Betrieblich`) und die NRV-Saldo-Ampel (`TrafficLight`) von netztransparenz.de. Ein Minutenwert erscheint etwa 2 Minuten nach seinem Ende. Werte zwischen −500 und +500 MW veröffentlichen die Netzbetreiber nur als „-“; im Chart ist das die graue Fläche. Über 60 Tage bis 02.12.2026 lagen 70 % aller Minuten in diesem Band, nachts bis 85 %.
 
-Gezeigt wird die nächste Viertelstunde, die innerhalb einer Regelzone noch handelbar ist (Handelsschluss 5 Minuten vor Lieferbeginn). Zwischen Regelzonen schließt der Handel 30 Minuten vorher; dafür hat das Modell keine Aussagekraft.
+Der Chart zeigt die letzte Stunde mit dem Vorzeichen der Systembilanz (−NRV-Saldo): nach oben lang, nach unten kurz. Die Kacheln darunter zählen für die laufende und die vorige Viertelstunde die Minuten kurz, lang und im Band und nennen die stärkste Minute. Überschrift: „ruhig“, wenn keine Minute das Band verlassen hat; „meist ruhig“, wenn die meisten im Band lagen; sonst die Seite mit mindestens doppelt so vielen Minuten wie die andere, sonst „gemischt“.
 
-Modell: eine logistische Regression je Vorlauf k (Minuten vom Ende des neuesten Minutenwerts bis zum Lieferbeginn, k = 7 bis 22). Eingänge: neuester Minutenwert, Mittel der letzten 3 und 10 Minuten (je /500 MW), Zahl der Minuten über minus unter 500 MW unter den letzten 3, Viertelstunde in der Stunde, Tageszeit (sin/cos, UTC). Ziel: NRV-Saldo der Viertelstunde > 0 (kurz). Eine Richtung erscheint ab 75 % Wahrscheinlichkeit. Fehlt einer der letzten 10 Minutenwerte, zeigt die Box keine Wahrscheinlichkeit.
+Die Ampel ist das Signal der Netzbetreiber selbst, jede Minute neu berechnet aus dem gleitenden 5-Minuten-Mittel des NRV-Saldos, geteilt durch die dimensionierte Regelreserve (aFRR und mFRR): blau bis ±500 MW, grün bis 60 %, gelb bis 80 %, darüber rot, jeweils mit Richtung. In der Woche bis 03.12.2026 war sie zu 79 % blau, zu 16 % grün in Richtung kurz und zu 5 % grün in Richtung lang, nie gelb oder rot. Liegt die neueste Ampel-Minute mehr als 10 Minuten zurück, gilt sie als veraltet.
 
-Trainiert auf 04.10.–02.12.2026, Test auf dem letzten Drittel (1913 Viertelstunden):
+Am 03.12.2026 hat netztransparenz einzelne Ampel-Abrufe mit einem um eine Stunde nach hinten verschobenen Zeitfenster beantwortet. Die Live-Abrufe fragen deshalb bis eine Stunde in die Zukunft.
 
-| Vorlauf k | Richtung richtig | Signal in | davon richtig |
+Die Box beschreibt die Systemlage und ist keine Handelsempfehlung. Bewusste Bilanzkreisabweichungen sind in Deutschland unzulässig.
+
+### Richtungsmodell (nicht auf der Seite)
+
+Eine logistische Regression je Vorlauf k (Minuten vom Ende des neuesten Minutenwerts bis zum Lieferbeginn, k = 7 bis 22) schätzt, ob die nächste handelbare Viertelstunde kurz ist. Eingänge: neuester Minutenwert, Mittel der letzten 3 und 10 Minuten (je /500 MW), Zahl der Minuten über minus unter 500 MW unter den letzten 3, Viertelstunde in der Stunde, Tageszeit (sin/cos, UTC). Trainiert auf 04.10.–02.12.2026, Test auf dem letzten Drittel (1913 Viertelstunden):
+
+| Vorlauf k | Richtung richtig | Signal ab 75 % in | davon richtig |
 |---:|---:|---:|---:|
 | 7 (Handelsschluss) | 63 % | 25 % | 80 % |
 | 10 | 60 % | 14 % | 80 % |
@@ -36,9 +42,7 @@ Trainiert auf 04.10.–02.12.2026, Test auf dem letzten Drittel (1913 Viertelstu
 | 17 | 59 % | 3 % | 81 % |
 | 22 | 59 % | 1 % | 67 % |
 
-„Immer kurz“ liegt im Testzeitraum bei 59 %. Die Viertelstundenwerte des NRV-Saldos verbessern die Vorhersage nicht. Die Trefferquote in der Box zählt nur Viertelstunden nach dem Trainingszeitraum (höchstens 7 Tage, Viertelstundenwerte `NRVSaldo/Betrieblich`, Entscheidung bei k = 7). Neu anpassen: `scripts/nrv_direction_fit.py`.
-
-Die Box beschreibt die Systemlage und ist keine Handelsempfehlung. Bewusste Bilanzkreisabweichungen sind in Deutschland unzulässig.
+„Immer kurz“ liegt im Testzeitraum bei 59 %. Über alle Viertelstunden ist das kaum besser, Anfang Dezember war das System zudem in 76 % der Viertelstunden kurz. Deshalb steht das Modell nicht auf der Seite. Es wird nach einigen Wochen außerhalb des Trainings gegen zwei Vergleiche geprüft: die übliche Quote kurz zur Tageszeit und die Richtung der letzten veröffentlichten Viertelstunde. Neu anpassen: `scripts/nrv_direction_fit.py`; Trefferquote: `nrv_track` in `app/main.py`.
 
 ## Signale
 

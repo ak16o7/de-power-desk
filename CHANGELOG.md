@@ -2,6 +2,21 @@
 
 Neueste Version zuerst.
 
+## 5.10.1 · Live-Box neu: Minutenchart und Ampel statt Prognose
+
+Die Box aus 5.10.0 bestand aus 30 Minutenkacheln, die meist nur graue Striche zeigten: 70 % aller Minuten liegen zwischen −500 und +500 MW, und dafür veröffentlichen die Netzbetreiber keinen Wert (60 Tage bis 02.12.2026). Die Richtungsprognose stand als Schlagzeile da, obwohl sie über alle Viertelstunden nur 63 % traf, „immer kurz“ 59 %. Anfang Dezember war das System in 76 % der Viertelstunden kurz, ein Regime, auf das das Modell nicht trainiert ist. Die Live-Trefferquote „13 von 13“ beruhte auf zu wenigen Fällen.
+
+Jetzt:
+
+- Ein Chart der letzten Stunde je Minute, mit dem Vorzeichen der Systembilanz darunter (+ lang, − kurz). Das Band ±500 MW ist eine graue Fläche, noch nicht veröffentlichte Minuten sind schattiert.
+- Die NRV-Saldo-Ampel der Netzbetreiber (blau bis ±500 MW, grün bis 60 %, gelb bis 80 % der dimensionierten Regelreserve, darüber rot), mit Skala von lang bis kurz und seit wann sie so steht.
+- Die laufende und die vorige Viertelstunde in Zahlen: Minuten kurz, lang und im Band, die stärkste Minute.
+- Wie aktuell die Minutenwerte sind.
+
+Die Prognose ist von der Seite genommen. Modell und `scripts/nrv_direction_fit.py` bleiben, die Trefferquote lässt sich jederzeit aus den Minutendaten nachrechnen. Sie kommt nur zurück, wenn sie nach dem Training über mehrere Wochen die übliche Quote zur Tageszeit und die letzte veröffentlichte Viertelstunde klar schlägt. Der stündliche Job für die Trefferquote entfällt.
+
+netztransparenz hat am 03.12.2026 einzelne Ampel-Abrufe mit einem um eine Stunde nach hinten verschobenen Zeitfenster beantwortet; die neueste Stunde fehlte dann. Die Live-Abrufe fragen deshalb bis eine Stunde in die Zukunft, das deckt die neuesten Minuten in beiden Fällen ab. Zwei Abrufe alle 30 Sekunden (Minutenwerte und Ampel).
+
 ## 5.10.0 · Systemlage live
 
 Neue Box oben im Panel Systembilanz, nur für heute und nur mit Zugang zu netztransparenz.de.

@@ -15,6 +15,7 @@ Sign convention (German): NRV-Saldo > 0 = the control block is short
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import threading
@@ -171,6 +172,25 @@ def parse_minutes(text: str) -> dict[datetime, Any]:
 def fetch_minutes(start: datetime, end: datetime, session: requests.Session | None = None) -> dict[datetime, Any]:
     """Minute values of the German NRV balance, published with about 2 min delay."""
     return parse_minutes(_get(session or requests.Session(), "NrvSaldo/nrvSaldoMinute/Betrieblich", start, end))
+
+
+def parse_traffic_light(text: str) -> dict[datetime, str]:
+    """NRV traffic light (Ampel): JSON list of {"From", "To", "Value"}, one entry
+    per minute, times in UTC. Value as published (BLUE, GREEN_POS, ..., N.A.)."""
+    rows = json.loads(text)
+    if not isinstance(rows, list):
+        raise RuntimeError(f"netztransparenz traffic light layout changed: {str(rows)[:120]}")
+    out = {}
+    for r in rows:
+        if not isinstance(r, dict) or "From" not in r or "Value" not in r:
+            raise RuntimeError(f"netztransparenz traffic light layout changed: {str(r)[:120]}")
+        out[datetime.fromisoformat(str(r["From"]).replace("Z", "+00:00")).astimezone(UTC)] = str(r["Value"])
+    return out
+
+
+def fetch_traffic_light(start: datetime, end: datetime, session: requests.Session | None = None) -> dict[datetime, str]:
+    """The NRV traffic light per minute, published with about 1 min delay."""
+    return parse_traffic_light(_get(session or requests.Session(), "TrafficLight", start, end))
 
 
 def parse_csv(text: str) -> list[dict[str, Any]]:
