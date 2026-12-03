@@ -207,3 +207,30 @@ footer .copy{margin-top:6px;color:var(--text-2)}
 }
 
 .sources .chip{white-space:normal;border-radius:12px}
+
+/* Live box (system balance panel): minute NRV and the next tradable quarter-hour */
+.live{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:10px;margin-top:12px}
+.live[hidden]{display:none}
+.live>section{background:var(--surface-2);border-radius:8px;padding:10px 12px;min-width:0}
+.live .lt{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 10px;font-size:11px;color:var(--muted);margin-bottom:8px}
+.live .lt b{color:var(--text);font-size:12px;font-weight:650}
+.mstrip{display:grid;grid-template-columns:repeat(15,minmax(0,1fr)) 8px repeat(15,minmax(0,1fr));gap:2px;height:44px;
+  background:linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat}
+.mstrip i{position:relative;display:block}
+.mstrip i b{position:absolute;left:0;right:0;border-radius:2px}
+.mstrip i.long b{bottom:50%;background:var(--pos)}
+.mstrip i.short b{top:50%;background:var(--neg)}
+.mstrip i.deadband b{top:calc(50% - 2px);height:4px;background:var(--muted);opacity:.55}
+.mstrip i.missing b{top:calc(50% - 3px);height:6px;background:repeating-linear-gradient(90deg,var(--muted) 0 2px,transparent 2px 4px)}
+.mstrip i.pending{box-shadow:inset 0 0 0 1px var(--line);border-radius:2px}
+.mstrip i.now{box-shadow:inset 0 0 0 1px var(--text-2);border-radius:2px}
+.mtimes{display:grid;grid-template-columns:repeat(15,minmax(0,1fr)) 8px repeat(15,minmax(0,1fr));gap:2px;margin-top:3px;font-size:10px;color:var(--muted)}
+.mtimes span{grid-column:span 15;white-space:nowrap;overflow:hidden}
+.mtimes span:last-child{grid-column:17/span 15}
+.mkey{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:6px;font-size:10px;color:var(--muted)}
+.mkey i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.live .dir{font-size:22px;font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums}
+.live .dir.short{color:var(--neg)}.live .dir.long{color:var(--pos)}.live .dir.none{color:var(--text-2);font-size:16px;font-weight:600}
+.live .ln{font-size:12px;color:var(--text-2);margin-top:4px;font-variant-numeric:tabular-nums}
+.live small{display:block;font-size:11px;color:var(--muted);margin-top:4px}
+@media (max-width:760px){.live{grid-template-columns:1fr}}

@@ -83,7 +83,23 @@
     residNow: ['Residuallast jetzt', 'Residual load now'], loadFcErr: ['Lastprognosefehler', 'Load forecast error'], loadActMinusDaLong: ['Last Ist − Day-Ahead', 'load vs. day-ahead'],
     meanErr: ['Abweichung Ø', 'Mean error'], residSince0: ['Residuallast seit 00:00', 'residual, since 00:00'], peakLoad: ['Lastspitze', 'Peak load'],
     sysNow: ['Systembilanz jetzt', 'System balance now'], rebapNow: ['reBAP jetzt', 'reBAP now'], estimate: ['Schätzung', 'estimate'], final: ['abgerechnet', 'settled'],
-    pricesTitle: ['reBAP und Day-Ahead', 'reBAP and day-ahead'], axisCut: [' · Achse begrenzt:', ' · axis limited:'],
+    pricesTitle: ['reBAP und Day-Ahead', 'reBAP and day-ahead'],
+    liveTitle: ['Systemlage live', 'Live system state'], liveSub: ['NRV-Saldo je Minute', 'NRV balance per minute'],
+    liveAsOf: ['Stand {t} · {d} min Verzug', 'as of {t} · {d} min delay'], liveRunning: ['laufend', 'running'],
+    keyShort: ['kurz, über +500 MW', 'short, above +500 MW'], keyLong: ['lang, unter −500 MW', 'long, below −500 MW'],
+    keyDead: ['zwischen ±500 MW', 'within ±500 MW'], keyPending: ['noch nicht veröffentlicht', 'not yet published'],
+    nextTitle: ['Nächste handelbare Viertelstunde', 'Next tradable quarter-hour'],
+    dirShort: ['kurz', 'short'], dirLong: ['lang', 'long'], dirNone: ['keine klare Richtung', 'no clear direction'],
+    pShort: ['Wahrscheinlichkeit kurz {p} %', 'probability short {p} %'],
+    tooEarly: ['noch zu früh für eine Aussage', 'too early for a call'], liveGaps: ['Minutenwerte lückenhaft', 'minute values incomplete'],
+    gate: ['Handel in der Regelzone bis {t} · noch {m} min', 'trading within the control area until {t} · {m} min left'],
+    gateNow: ['Handel in der Regelzone bis {t} · schließt jetzt', 'trading within the control area until {t} · closing now'],
+    trackLine: ['Seit {s}: {h} von {n} Signalen richtig, Signal in {c} % der Viertelstunden', 'Since {s}: {h} of {n} signals right, signal in {c} % of quarter-hours'],
+    trackZero: ['Seit {s}: noch kein Signal', 'Since {s}: no signal yet'], trackNone: ['Trefferquote noch nicht verfügbar', 'Hit rate not available yet'],
+    notAdvice: ['Systemlage, keine Handelsempfehlung', 'System state, not a trading recommendation'],
+    liveError: ['Minutenwerte gerade nicht verfügbar', 'Minute values currently unavailable'], liveUpdating: ['wird aktualisiert …', 'updating …'],
+    cellDead: ['zwischen −500 und +500 MW', 'between −500 and +500 MW'], cellPending: ['noch nicht veröffentlicht', 'not yet published'],
+    cellMissing: ['fehlt', 'missing'], axisCut: [' · Achse begrenzt:', ' · axis limited:'],
     cutAt: [' {a} {name} {v} um {t}{n}', ' {a} {name} {v} at {t}{n}'], cutMore: [' ({n} Viertelstunden)', ' ({n} quarter-hours)'],
     rebapToday: ['reBAP heute', 'reBAP today'], avgMaxMin: ['Ø / Max / Min €/MWh', 'avg / max / min €/MWh'], regNow: ['Regelenergie jetzt', 'Balancing energy now'],
     // Tile labels for another day than today ('…Past' replaces '…' in tr()).
@@ -1099,6 +1115,69 @@
   // downloaded when they changed. 15 s: new data shows within 15 s of the server having it.
   const FRESHNESS_POLL_S = 15;
 
+  // Live box in the system balance panel (today only): the minute NRV of the
+  // previous and the running quarter-hour as small bars like the chart below
+  // (long up, short down, |NRV| < 500 MW only as a grey dash, as published),
+  // and the direction of the next quarter-hour still tradable within a
+  // control area. The server refreshes it every 30 s; the countdown runs here.
+  async function loadLive() {
+    if (!isLive()) { state.live = null; renderLive(); return; }
+    try { state.live = await getJSON('/api/nrv-live', 20000); } catch (_) { /* keep the last view */ }
+    renderLive();
+  }
+  function renderLive() {
+    const box = $('liveSys'), L = state.live;
+    if (!box) return;
+    if (!L || !isLive() || L.status === 'disabled' || L.date !== todayBerlin()) { box.hidden = true; box.innerHTML = ''; state.liveSig = ''; return; }
+    box.hidden = false;
+    if (L.status !== 'ok') {
+      box.innerHTML = `<section><div class="lt"><b>${tr('liveTitle')}</b></div><div class="ln">${tr('liveError')}</div></section>`;
+      state.liveSig = '';
+      return;
+    }
+    const now = Date.now(), first = Date.parse(L.minutes[0].t);
+    const cur = Math.floor((now - first) / 60000);
+    const bar = (c, i) => {
+      const t = hhmm(c.t);
+      const tip = c.state === 'short' || c.state === 'long' ? `${t} · ${fmt(c.v)} MW (${tr(c.state === 'short' ? 'dirShort' : 'dirLong')})`
+        : `${t} · ${tr({ deadband: 'cellDead', pending: 'cellPending', missing: 'cellMissing' }[c.state])}`;
+      // Bar height: 500 MW = 15 %, 2000 MW and more = 50 % of the cell (one half).
+      const h = c.v == null ? 0 : Math.min(50, 15 + 35 * (Math.abs(c.v) - 500) / 1500);
+      const inner = c.state === 'short' || c.state === 'long' ? `<b style="height:${h.toFixed(1)}%"></b>` : c.state === 'pending' ? '' : '<b></b>';
+      return `<i class="${c.state}${i === cur ? ' now' : ''}" title="${esc(tip)}">${inner}</i>`;
+    };
+    const cells = L.minutes.map(bar);
+    const qh = (i) => `${hhmm(L.minutes[i].t)}–${hhmm(new Date(Date.parse(L.minutes[i + 14].t) + 60000).toISOString())}`;
+    const delay = Math.max(0, Math.round((now - Date.parse(L.newest_minute_end)) / 60000));
+    const sw = (cls, label) => `<span><i style="background:var(${cls})"></i>${label}</span>`;
+    const left = `<section><div class="lt"><span><b>${tr('liveTitle')}</b> · ${tr('liveSub')}</span><span>${tr('liveAsOf', { t: hhmm(L.newest_minute_end), d: delay })}</span></div>
+      <div class="mstrip">${cells.slice(0, 15).join('')}<span></span>${cells.slice(15).join('')}</div>
+      <div class="mtimes"><span>${qh(0)}</span><span>${qh(15)} · ${tr('liveRunning')}</span></div>
+      <div class="mkey">${sw('--neg', tr('keyShort'))}${sw('--pos', tr('keyLong'))}${sw('--muted', tr('keyDead'))}<span><i style="box-shadow:inset 0 0 0 1px var(--line)"></i>${tr('keyPending')}</span></div></section>`;
+    const nx = (L.next || []).find((x) => Date.parse(x.gate_closure) > now);
+    // Rebuild only when something visible changes (a rebuild under the mouse closes the cell's tooltip).
+    const sig = [L.updated, cur, delay, nx?.start, nx ? Math.floor((Date.parse(nx.gate_closure) - now) / 60000) : '', lang()].join('|');
+    if (sig === state.liveSig && box.innerHTML) return;
+    state.liveSig = sig;
+    let dir = `<div class="dir none">${tr('liveUpdating')}</div>`, ln = '', title = tr('nextTitle');
+    if (nx) {
+      title = `${tr('nextTitle')}</b> <b>${hhmm(nx.start)}–${hhmm(nx.end)}`;
+      const p = nx.p_short;
+      if (nx.reason === 'early') dir = `<div class="dir none">${tr('tooEarly')}</div>`;
+      else if (p == null) dir = `<div class="dir none">${tr('liveGaps')}</div>`;
+      else if (nx.signal) dir = `<div class="dir ${nx.signal}">${tr(nx.signal === 'short' ? 'dirShort' : 'dirLong')} · ${Math.round(100 * (nx.signal === 'short' ? p : 1 - p))} %</div>`;
+      else dir = `<div class="dir none">${tr('dirNone')}</div><small>${tr('pShort', { p: Math.round(100 * p) })}</small>`;
+      const mins = Math.floor((Date.parse(nx.gate_closure) - now) / 60000);
+      ln = tr(mins >= 1 ? 'gate' : 'gateNow', { t: hhmm(nx.gate_closure), m: mins });
+    }
+    const T = L.track;
+    const since = T?.since ? `${new Date(T.since).toLocaleDateString(LOCALE(), { day: '2-digit', month: '2-digit', timeZone: 'Europe/Berlin' })}, ${hhmm(T.since)}` : '';
+    const track = !T ? tr('trackNone') : !T.signals ? tr('trackZero', { s: since })
+      : tr('trackLine', { s: since, h: T.hits, n: T.signals, c: Math.round(100 * T.coverage) });
+    const right = `<section><div class="lt"><span><b>${title}</b></span></div>${dir}<div class="ln">${ln}</div><small>${track}</small><small>${tr('notAdvice')}</small></section>`;
+    box.innerHTML = left + right;
+  }
+
   async function loadPanels(names = PANELS) {
     const day = $('day').value || todayBerlin();
     const current = () => ($('day').value || todayBerlin()) === day;
@@ -1151,7 +1230,7 @@
     state.reload = false;
     setStatus('warn', tr('loading'), '');
     $('refresh').classList.add('spinning');
-    await loadPanels();
+    await Promise.all([loadPanels(), loadLive()]);
     state.loading = false;
     $('refresh').classList.remove('spinning');
     arm();
@@ -1174,6 +1253,7 @@
         state.loading = false;
         $('refresh').classList.remove('spinning');
       }
+      if (f.live && f.live !== state.live?.updated) await loadLive();
       updateStatus();
     } catch (_) { /* keep the current view; next poll retries */ }
   }
@@ -1211,6 +1291,7 @@
   }
   function tick() {
     refreshAges();
+    renderLive();
     if (rollOver()) return;
     if (!$('auto').checked || !isLive() || state.loading) return;
     state.countdown = Math.max(0, Math.ceil((state.due - Date.now()) / 1000));
@@ -1264,6 +1345,7 @@
     $('version').textContent = state.health ? `· v${state.health.version}${state.health.netztransparenz ? ` · ${tr('ntpActive')}` : ''}` : '';
     $('year').textContent = new Date().toLocaleDateString(LOCALE(), { year: 'numeric', timeZone: 'Europe/Berlin' });
     applyTheme(document.documentElement.dataset.theme || systemTheme());  // re-labels and re-renders everything
+    renderLive();
     if (state.loading) setStatus('warn', tr('loading'), '');
     else if (PANELS.some((n) => state.data[n] || state.errors[n])) updateStatus();
   }

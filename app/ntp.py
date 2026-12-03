@@ -20,12 +20,14 @@ import os
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from typing import Any
 
 import requests
 
 TOKEN_URL = "https://identity.netztransparenz.de/users/connect/token"
 BASE_URL = os.getenv("NTP_BASE_URL", "https://ds.netztransparenz.de/api/v1/data")
+BERLIN = ZoneInfo("Europe/Berlin")
 
 
 def _credentials() -> tuple[str, str]:
@@ -134,6 +136,41 @@ def _num(raw: str | None) -> float | None:
         return float(raw.replace(".", "").replace(",", ".")) if "," in raw else float(raw)
     except ValueError:
         return None
+
+
+DEADBAND = "deadband"
+
+
+def parse_minutes(text: str) -> dict[datetime, Any]:
+    """NRV-Saldo minütlich (NrvSaldo/nrvSaldoMinute/Betrieblich): one row per
+    minute, keyed by the minute's UTC start. The TSOs withhold values inside
+    ±500 MW and publish "-" (DEADBAND here: the balance is small, its sign
+    unknown); "N.A." and the like are missing (None)."""
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    if not lines:
+        return {}
+    head = [h.strip() for h in lines[0].split(";")]
+    try:
+        i_day, i_tz, i_from, i_val = head.index("Datum"), head.index("Zeitzone"), head.index("von"), head.index("Deutschland")
+    except ValueError:
+        raise RuntimeError(f"netztransparenz minute layout changed: {lines[0][:120]}") from None
+    out: dict[datetime, Any] = {}
+    for ln in lines[1:]:
+        c = [x.strip() for x in ln.split(";")]
+        if len(c) <= i_val:
+            continue
+        try:
+            local = datetime.strptime(f"{c[i_day]} {c[i_from]}", "%d.%m.%Y %H:%M")
+        except ValueError:
+            continue
+        t = local.replace(tzinfo=timezone.utc) if c[i_tz].upper() == "UTC" else local.replace(tzinfo=BERLIN).astimezone(timezone.utc)
+        out[t] = DEADBAND if c[i_val] == "-" else _num(c[i_val])
+    return out
+
+
+def fetch_minutes(start: datetime, end: datetime, session: requests.Session | None = None) -> dict[datetime, Any]:
+    """Minute values of the German NRV balance, published with about 2 min delay."""
+    return parse_minutes(_get(session or requests.Session(), "NrvSaldo/nrvSaldoMinute/Betrieblich", start, end))
 
 
 def parse_csv(text: str) -> list[dict[str, Any]]:

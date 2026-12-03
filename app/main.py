@@ -33,7 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from app import gapfill, ntp
 from app.quality import classify_notice, outage_breakdown, panel_quality
 
-VERSION = "5.9.5"
+VERSION = "5.10.0"
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 
@@ -2095,6 +2095,149 @@ def refresh_day_ahead() -> None:
     day_ahead_prices(d, start, end)
 
 
+# --- Live system balance (minute NRV) and the direction of the next tradable quarter-hour ---
+#
+# netztransparenz publishes the German NRV balance per minute with about 2 min
+# delay, values inside ±500 MW only as "-". The live box shows the running
+# quarter-hour minute by minute and, for the next quarter-hour that can still
+# be traded within a control area (gate closure 5 min before delivery), the
+# probability that the system is short. A logistic model per lead time k
+# (minutes from the end of the newest published minute to delivery start),
+# fitted on 60 days of minute data (scripts/nrv_direction_fit.py). Backtest
+# 13.11.-02.12.2026 at gate closure: signal (p >= 75 % or <= 25 %) in 25 % of
+# the quarter-hours, right in 80 %; 30 min ahead no skill, so nothing shown.
+NRV_MODEL = json.loads((Path(__file__).parent / "nrv_direction.json").read_text())
+NRV_GATE = timedelta(minutes=5)            # intraday gate closure within a control area
+NRV_LIVE_KEY = "nrvlive:v1"
+NRV_TRACK_KEY = "nrvtrack:v1"
+NRV_TRACK_DAYS = 7
+# End of the training period (last day, UTC): the hit rate starts after it.
+NRV_TRAINED_UNTIL = datetime.strptime(NRV_MODEL["trained"]["to"], "%d.%m.%Y").replace(tzinfo=UTC) + timedelta(days=1)
+MIN1 = timedelta(minutes=1)
+
+
+def nrv_features(minutes: dict[datetime, Any], newest_end: datetime, target: datetime) -> list[float] | None:
+    """Features of the model: the last 10 published minutes before newest_end."""
+    win = [minutes.get(newest_end - (j + 1) * MIN1) for j in range(10)]
+    if any(v is None for v in win):
+        return None
+    num = [0.0 if v == ntp.DEADBAND else float(v) for v in win]
+    up3 = sum(1 for v in win[:3] if v != ntp.DEADBAND and v > 0)
+    dn3 = sum(1 for v in win[:3] if v != ntp.DEADBAND and v < 0)
+    h = target.hour + target.minute / 60      # UTC, as in the fit
+    return [1.0, num[0] / 500, sum(num[:3]) / 1500, sum(num) / 5000, float(up3 - dn3),
+            *(1.0 * (target.minute // 15 == j) for j in range(1, 4)),
+            math.sin(2 * math.pi * h / 24), math.cos(2 * math.pi * h / 24)]
+
+
+def nrv_direction(minutes: dict[datetime, Any], newest_end: datetime, target: datetime) -> dict[str, Any]:
+    """Probability that the system is short in [target, target+15 min)."""
+    k = int((target - newest_end).total_seconds() // 60)
+    model = NRV_MODEL["models"].get(str(min(max(k, 7), 99)))
+    if model is None:
+        return {"k": k, "p_short": None, "signal": None, "reason": "early"}
+    x = nrv_features(minutes, newest_end, target)
+    if x is None:
+        return {"k": k, "p_short": None, "signal": None, "reason": "gaps"}
+    z = sum(w * v for w, v in zip(model["w"], x))
+    p = 1 / (1 + math.exp(-max(-30.0, min(30.0, z))))
+    thr = NRV_MODEL["threshold"]
+    return {"k": k, "p_short": round(p, 3), "signal": "short" if p >= thr else "long" if p <= 1 - thr else None,
+            "reason": None, "backtest": {"coverage": model["coverage"], "hit": model["hit"]}}
+
+
+def _floor15(t: datetime) -> datetime:
+    return t.replace(minute=t.minute - t.minute % 15, second=0, microsecond=0)
+
+
+def build_nrv_live(now: datetime | None = None, minutes: dict[datetime, Any] | None = None) -> dict[str, Any]:
+    now = (now or datetime.now(UTC)).astimezone(UTC)
+    running = _floor15(now)
+    base = {"updated": datetime.now(BERLIN).isoformat(timespec="seconds"), "now": now.astimezone(BERLIN).isoformat(),
+            "date": now.astimezone(BERLIN).date().isoformat(),
+            "model": {**NRV_MODEL["trained"], "threshold": NRV_MODEL["threshold"]},
+            "track": (CACHE.get(NRV_TRACK_KEY) or None)}
+    if not ntp.configured():
+        return {**base, "status": "disabled"}
+    if minutes is None:
+        try:
+            minutes = ntp.fetch_minutes(running - timedelta(minutes=30), now + MIN1)
+        except Exception as e:
+            LOG.warning("nrv live: %s", e)
+            return {**base, "status": "error", "error": str(e)[:200]}
+    known = [t for t, v in minutes.items() if v is not None]
+    if not known:
+        return {**base, "status": "no_data"}
+    newest_end = max(known) + MIN1
+    cells = []
+    for j in range(30):                      # previous and running quarter-hour
+        t = running - timedelta(minutes=15) + j * MIN1
+        v = minutes.get(t)
+        state = ("pending" if t >= newest_end else "missing") if v is None else \
+            "deadband" if v == ntp.DEADBAND else "short" if v > 0 else "long"
+        cells.append({"t": t.astimezone(BERLIN).isoformat(), "v": None if v in (None, ntp.DEADBAND) else round(v), "state": state})
+    nxt = []
+    for i in (1, 2):                         # the next tradable quarter-hour is one of these
+        target = running + i * timedelta(minutes=15)
+        nxt.append({"start": target.astimezone(BERLIN).isoformat(), "end": (target + timedelta(minutes=15)).astimezone(BERLIN).isoformat(),
+                    "gate_closure": (target - NRV_GATE).astimezone(BERLIN).isoformat(), **nrv_direction(minutes, newest_end, target)})
+    return {**base, "status": "ok", "newest_minute_end": newest_end.astimezone(BERLIN).isoformat(),
+            "delay_s": int((now - newest_end).total_seconds()), "running_start": running.astimezone(BERLIN).isoformat(),
+            "minutes": cells, "next": nxt}
+
+
+def refresh_nrv_live() -> bool:
+    CACHE.set(NRV_LIVE_KEY, build_nrv_live(), 120)
+    return True
+
+
+def nrv_track(now: datetime | None = None, minutes: dict | None = None, qh: dict | None = None) -> dict[str, Any] | None:
+    """Hit rate over the last 7 days of what the box showed at gate closure:
+    the forecast with the minutes published 2 min before it (k = 7), against
+    the operational quarter-hour NRV balance. Only quarter-hours after the
+    training period count; inside it the model would be graded on its own
+    training data."""
+    now = (now or datetime.now(UTC)).astimezone(UTC)
+    start = max(_floor15(now) - timedelta(days=NRV_TRACK_DAYS), NRV_TRAINED_UNTIL)
+    if start >= now - timedelta(minutes=15):
+        return None
+    if minutes is None or qh is None:
+        s = requests.Session()
+        minutes = {}
+        a = start - timedelta(minutes=30)
+        while a < now:                       # 4 days per call
+            minutes.update(ntp.fetch_minutes(a, min(a + timedelta(days=4), now), s))
+            a += timedelta(days=4)
+        qh = ntp._column(ntp._rows(s, "NrvSaldo/NRVSaldo/Betrieblich", start, now, {}), "Deutschland", "NRV-Saldo")
+    n = signals = hits = short = 0
+    t = start
+    while t + timedelta(minutes=15) <= now:
+        y = qh.get(t)
+        if y is not None:
+            r = nrv_direction(minutes, t - timedelta(minutes=7), t)
+            if r["p_short"] is not None:
+                n += 1
+                short += y > 0
+                if r["signal"]:
+                    signals += 1
+                    hits += (r["signal"] == "short") == (y > 0)
+        t += timedelta(minutes=15)
+    if not n:
+        return None
+    return {"days": NRV_TRACK_DAYS, "since": start.astimezone(BERLIN).isoformat(timespec="minutes"), "quarter_hours": n, "signals": signals, "hits": hits,
+            "hit_rate": round(hits / signals, 3) if signals else None, "coverage": round(signals / n, 3),
+            "share_short": round(short / n, 3), "until": now.astimezone(BERLIN).isoformat(timespec="minutes")}
+
+
+def refresh_nrv_track() -> bool:
+    if not ntp.configured():
+        return False
+    track = nrv_track()
+    if track:
+        CACHE.set(NRV_TRACK_KEY, track, 3 * 3600)
+    return True
+
+
 def _balancing(d: Date, start: datetime, end: datetime) -> tuple[dict[str, Any], str | None]:
     """The panel and the fingerprint of its netztransparenz data (None: ENTSO-E)."""
     # Today with the refresher running: its slow lane fetches the day-ahead prices.
@@ -2464,9 +2607,12 @@ class BackgroundRefresher:
         # other run, day-ahead schedules hourly (on average 33 calls per run).
         ("borders", int(os.getenv("REFRESH_BORDERS_SECONDS", "120"))),
         ("outages", int(os.getenv("REFRESH_OUTAGES_SECONDS", "600"))),  # 8 calls; unplanned outages matter
+        # Live box: minute NRV (one netztransparenz call), new values arrive every minute.
+        ("nrv_live", int(os.getenv("REFRESH_NRV_LIVE_SECONDS", "30"))),
+        ("nrv_track", 3600),  # hit rate of the last 7 days: 3 calls an hour
     )
     LANES: dict[str, tuple[str, ...]] = {"balancing": ("balancing",), "fast": ("renewables", "load"),
-                                         "slow": ("day_ahead", "borders", "outages")}
+                                         "slow": ("day_ahead", "borders", "outages"), "live": ("nrv_live", "nrv_track")}
     # Jobs that rebuild another job's panel.
     PANEL_OF: dict[str, str] = {}
     TICK_SECONDS = 5
@@ -2490,6 +2636,8 @@ class BackgroundRefresher:
             "borders": lambda: fetch_borders(None, DEFAULT_NEIGHBORS, True),
             "outages": lambda: fetch_outages(None, True),
             "day_ahead": refresh_day_ahead,
+            "nrv_live": refresh_nrv_live,
+            "nrv_track": refresh_nrv_track,
         }
 
     @classmethod
@@ -2669,6 +2817,15 @@ def health():
             "refresh_lanes": {lane: {n: e for n, e in REFRESHER.SCHEDULE if n in jobs} for lane, jobs in REFRESHER.LANES.items()}}
 
 
+@app.get("/api/nrv-live")
+def api_nrv_live():
+    """Live box: minute NRV of the running quarter-hour and the direction of the next tradable one."""
+    hit = CACHE.get_stale(NRV_LIVE_KEY, 300)
+    if hit is None or not REFRESHER.running:
+        hit = CACHE.set(NRV_LIVE_KEY, build_nrv_live(), 20)
+    return hit
+
+
 @app.get("/api/freshness")
 def api_freshness():
     """Cheap poll target for the browser: when was each of today's panels built?
@@ -2682,7 +2839,9 @@ def api_freshness():
         key = cache_key(name, d, DEFAULT_NEIGHBORS if name == "borders" else None)
         value = CACHE.get_stale(key, STALE_MAX_SECONDS)
         panels[name] = value.get("updated") if isinstance(value, dict) else None
-    return {"date": d.isoformat(), "background": REFRESHER.running, "panels": panels}
+    live = CACHE.get_stale(NRV_LIVE_KEY, 300)
+    return {"date": d.isoformat(), "background": REFRESHER.running, "panels": panels,
+            "live": live.get("updated") if isinstance(live, dict) else None}
 
 
 # Official "through" timestamp per panel whose age decides "stale" (v5.9).

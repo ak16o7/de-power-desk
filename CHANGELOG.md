@@ -2,6 +2,23 @@
 
 Neueste Version zuerst.
 
+## 5.10.0 · Systemlage live
+
+Neue Box oben im Panel Systembilanz, nur für heute und nur mit Zugang zu netztransparenz.de.
+
+- Links der NRV-Saldo je Minute für die vorige und die laufende Viertelstunde, etwa 2 Minuten verzögert, alle 30 Sekunden neu geladen. Rot kurz, blau lang, grau zwischen ±500 MW: In diesem Band veröffentlichen die Netzbetreiber nur „-“, keinen Wert.
+- Rechts die nächste Viertelstunde, die innerhalb einer Regelzone noch handelbar ist (Schluss 5 Minuten vor Lieferbeginn), mit Countdown und der Wahrscheinlichkeit, dass das System kurz ist. Eine Richtung steht erst ab 75 % da, sonst „keine klare Richtung“.
+- Modell: logistische Regression je Vorlauf aus den letzten 10 Minutenwerten, Viertelstunde in der Stunde und Tageszeit. Trainiert auf 04.10.–02.12.2026, Test auf dem letzten Drittel (1913 Viertelstunden). Zum Handelsschluss (7 Minuten nach dem neuesten Minutenwert): Signal in 25 % der Viertelstunden, davon 80 % richtig; „immer kurz“ liegt bei 59 %. Je früher, desto seltener ein Signal: 12 Minuten vorher 7 %. 30 Minuten vorher, also zum Handelsschluss zwischen Regelzonen, hat das Modell keine Aussagekraft; vor 22 Minuten zeigt die Box deshalb nichts.
+- Viertelstundenwerte des NRV-Saldos verbessern die Vorhersage nicht und gehen nicht ein.
+- Die Trefferquote in der Box zählt nur Viertelstunden nach dem Trainingszeitraum, über höchstens 7 Tage, stündlich neu gerechnet.
+- Systemlage, keine Handelsempfehlung: Bewusste Bilanzkreisabweichungen sind in Deutschland unzulässig.
+
+Neu: `GET /api/nrv-live`, `app/nrv_direction.json` (Gewichte), `scripts/nrv_direction_fit.py` (Neuanpassung aus netztransparenz.de, braucht numpy). Kosten: ein netztransparenz-Abruf alle 30 Sekunden, dazu stündlich drei für die Trefferquote. Tests: 13 neue in `tests/test_nrv_live.py`.
+
+## 5.9.5 · Day-Ahead-Preis kommt nach einem Fehler schneller zurück
+
+Nach dem Deploy von 5.9.4 fehlte die Preislinie, weil ein einzelner A44-Abruf fehlschlug und der nächste Versuch erst 15 Minuten später kam. Solange Preise fehlen, versucht der Desk es jetzt jede Minute. Ein schon vollständig geladener Tag bleibt nach einem Fehler stehen.
+
 ## 5.9.4 · Day-Ahead-Prognose: dokumentierte Prognosestände
 
 Die Methodik nennt jetzt alle Prognosestände, die die Netzbetreiber selbst angeben: TenneT Wind 8:00, 50Hertz Wind und Solar 9:00, jeweils veröffentlicht um 18:00. Für die übrigen Prognosen ist der Stand nicht verifiziert. Die Day-Ahead-Prognose bleibt eine etablierte, frei verfügbare Referenz für die ursprüngliche Day-Ahead-Erwartung, kein Abbild des gehandelten Marktkonsenses.
