@@ -2,6 +2,12 @@
 
 Neueste Version zuerst.
 
+## 5.10.5 · Minuten als Zeitraum in der Live-Box
+
+Tooltips der Live-Box nennen die Minute als Zeitraum: „18:52–18:53 · noch nicht gemeldet“ statt „18:52 · …“, passend zu „gemeldet bis 18:52“.
+
+Geprüft und verworfen: die NRV-Linie aus dem Regelenergie-Chart zu nehmen. Der Abstand zwischen NRV-Saldo und der in Deutschland aktivierten aFRR plus mFRR ist der Teil, der über die Grenzen ausgeglichen wurde (IGCC-Netting, PICASSO, MARI). Vom 20.11. bis 03.12.2026 (1.344 Viertelstunden) war das bei einem NRV-Saldo ab ±300 MW im Median 79 % des Saldos, im Einzelfall von fast nichts bis fast alles: am 02.12. um 06:45 kamen von 733 MW 666 MW aus deutscher aFRR, um 19:15 von 651 MW nur 29 MW. Ohne die Linie sähe man nur den deutschen Anteil und hielte das System für ruhiger, als es war.
+
 ## 5.10.4 · Minutenwerte so schnell wie bei netztransparenz
 
 Gemessen am 04.12.2026: Ein Minutenwert erscheint in der API 104 bis 150 Sekunden nach dem Ende der Minute, meist nach 120 bis 125 Sekunden, auf netztransparenz.de zur selben Zeit. Der Desk war bisher 10 bis 30 Sekunden später (Abruf alle 30 Sekunden), dazu kamen bis zu 15 Sekunden, bis die Seite nachfragte.

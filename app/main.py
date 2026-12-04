@@ -35,7 +35,7 @@ from fastapi.staticfiles import StaticFiles
 from app import gapfill, ntp
 from app.quality import classify_notice, outage_breakdown, panel_quality
 
-VERSION = "5.10.4"
+VERSION = "5.10.5"
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 

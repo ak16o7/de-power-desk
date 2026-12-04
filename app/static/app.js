@@ -1042,8 +1042,10 @@
     const priceTr = single ? [line(s['Imbalance price'], 'reBAP', cP, 'solid', 'y', euro)]
       : reKeys.map((k, i) => line(s[i ? 'Imbalance price short' : 'Imbalance price long'], k.name, k.color, k.dash, 'y', euro));
     if (daPts.length) priceTr.push(line(daPts, tr('dayAhead'), cD, 'dash', 'y', euro));
-    // Regelenergie: need (NRV-Saldo) and what was activated (aFRR, mFRR);
-    // all three share the German sign: + = Unterdeckung, hochregeln.
+    // Regelenergie: need (NRV-Saldo) and what was activated in Germany (aFRR, mFRR); all three in
+    // the German sign: + = Unterdeckung, hochregeln. The NRV line stays although the bars above show
+    // −NRV: the gap is what came across borders (IGCC netting, PICASSO, MARI), 20.11.–03.12.2026 in
+    // the median 79 % of the NRV-Saldo when |NRV| ≥ 300 MW, from 10 % to almost all of it.
     const without = deSeries ? '' : ` (${tr('excl')} ${missing || '—'})`;
     const mfrrPts = (s['mFRR net DE'] || []).length ? s['mFRR net DE'] : s['mFRR net partial'];
     const regKeys = [lk(tr('nrv'), cN, 'dot'), lk(`aFRR${without}`, cA), lk(`mFRR${without}`, cM)];
@@ -1194,17 +1196,18 @@
       offset: ((1 - slot) / 2) * M, width: slot * M, marker, customdata: arr.map(tip), hovertemplate: '%{customdata}<extra></extra>',
     });
     const sideOf = (c) => tr(c.state === 'short' ? 'tagShort' : 'tagLong');
+    const span = (c) => `${hhmm(c.t)}–${hhmm(new Date(Date.parse(c.t) + M).toISOString())}`;   // a minute is an interval: 18:52–18:53
     const traces = [
-      barsOf(vals, (c) => -c.v, null, { color: vals.map((c) => (c.v > 0 ? neg : pos)) }, (c) => `${hhmm(c.t)} · ${sgn(-c.v)} MW (${sideOf(c)})`),
+      barsOf(vals, (c) => -c.v, null, { color: vals.map((c) => (c.v > 0 ? neg : pos)) }, (c) => `${span(c)} · ${sgn(-c.v)} MW (${sideOf(c)})`),
       // Minutes in the band: invisible bars that only carry the tooltip.
-      barsOf(only(['deadband']), () => 1000, () => -500, { color: 'rgba(0,0,0,0)' }, (c) => tr('liveDeadTip', { t: hhmm(c.t) })),
+      barsOf(only(['deadband']), () => 1000, () => -500, { color: 'rgba(0,0,0,0)' }, (c) => tr('liveDeadTip', { t: span(c) })),
       // Not yet published, up to the running minute: hatched, edge to edge.
       barsOf(pending, () => 2 * top, () => -top,
         { color: 'rgba(0,0,0,0)', pattern: { shape: '/', fgcolor: muted, size: 6, solidity: 0.18 }, line: { width: 0 } },
-        (c) => tr('livePendingTip', { t: hhmm(c.t) }), 1),
+        (c) => tr('livePendingTip', { t: span(c) }), 1),
       barsOf(only(['missing']), () => 2 * top, () => -top,
         { color: 'rgba(0,0,0,0)', pattern: { shape: 'x', fgcolor: warn, size: 6, solidity: 0.25 }, line: { width: 0 } },
-        (c) => tr('liveMissingTip', { t: hhmm(c.t) }), 1),
+        (c) => tr('liveMissingTip', { t: span(c) }), 1),
     ];
     const t0 = Date.parse(L.start), tn = Date.parse(L.newest_minute_end), now = Math.max(Date.now(), tn + M / 2);
     const ticks = [];

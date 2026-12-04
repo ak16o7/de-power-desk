@@ -50,7 +50,8 @@ class SystembilanzPanelTests(unittest.TestCase):
         self.assertIn('q.v * 4', f)                           # ENTSO-E fallback: A86 MWh per 15 min -> MW
         self.assertIn("s['System balance MW']", f)            # v5.8.8: -NRV-Saldo in MW from netztransparenz
         self.assertNotIn('(MWh)', f)
-        # v5.7: NRV-Saldo is back, next to aFRR/mFRR (same German sign: + = hochregeln)
+        # v5.7: NRV-Saldo next to aFRR/mFRR (same German sign: + = hochregeln); checked again in 5.10.5:
+        # the gap to aFRR + mFRR is the cross-border part, often most of the NRV, so the line stays
         self.assertIn("lk(tr('nrv'), cN, 'dot')", f)
         self.assertIn("head('chSys', tr('sysTitle'), tr(ntpMode ? 'sysNoteNtp' : 'sysNote')", f)
         self.assertIn("sysNoteNtp: ['MW · + lang, − kurz · = −NRV-Saldo', 'MW · + long, − short · = −NRV balance']", self.js)
