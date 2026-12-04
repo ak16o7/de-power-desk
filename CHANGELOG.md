@@ -2,6 +2,17 @@
 
 Neueste Version zuerst.
 
+## 5.10.4 · Minutenwerte so schnell wie bei netztransparenz
+
+Gemessen am 04.12.2026: Ein Minutenwert erscheint in der API 104 bis 150 Sekunden nach dem Ende der Minute, meist nach 120 bis 125 Sekunden, auf netztransparenz.de zur selben Zeit. Der Desk war bisher 10 bis 30 Sekunden später (Abruf alle 30 Sekunden), dazu kamen bis zu 15 Sekunden, bis die Seite nachfragte.
+
+- Der Server fragt die nächste Minute ab 110 Sekunden nach ihrem Ende alle 5 Sekunden ab, bis sie da ist, sonst alle 30 Sekunden. Die Ampel kommt alle 30 Sekunden und sofort, wenn sie hinter den Minutenwerten liegt. Hängt netztransparenz länger als 2 Minuten, wird nur noch alle 30 Sekunden gefragt.
+- Die Seite wartet auf `/api/nrv-live?after=…` (Long Poll): Der Server antwortet, sobald er eine neue Minute oder Ampel hat, sonst nach 25 Sekunden mit 204.
+- Ergebnis, gemessen bis zur Anzeige im Browser: 123 bis 124 Sekunden nach Minutenende, 1 bis 3 Sekunden nach der API.
+- Die schraffierte Fläche „noch nicht gemeldet“ wird jetzt im Browser bis jetzt gezogen und alle 10 Sekunden nachgeführt, ohne Anfrage.
+
+`REFRESH_NRV_LIVE_SECONDS` entfällt.
+
 ## 5.10.3 · Live-Box schlank: ein Chart mit Meldegrenze, Ampel in der Kopfzeile
 
 Die vier Kacheln unter dem Minutenchart wiederholten, was der Chart schon zeigt, und brauchten zusammen rund 330 px. Der Streifen „noch offen“ hatte keine Uhrzeit, rechts davon lag bis zum Ende der Viertelstunde leere Zukunft.

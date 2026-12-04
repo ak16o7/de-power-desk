@@ -20,7 +20,7 @@ Spätere Stände: A40 ist der feste Stand von 08:00 am Liefertag, A18 die laufen
 
 ## Systemlage live
 
-Die Box über dem Systembilanz-Chart lädt alle 30 Sekunden den NRV-Saldo je Minute (`NrvSaldo/nrvSaldoMinute/Betrieblich`) und die NRV-Saldo-Ampel (`TrafficLight`) von netztransparenz.de. Ein Minutenwert erscheint etwa 2 Minuten nach seinem Ende. Werte zwischen −500 und +500 MW veröffentlichen die Netzbetreiber nur als „-“; im Chart ist das die graue Fläche. Über 60 Tage bis 02.12.2026 lagen 70 % aller Minuten in diesem Band, nachts bis 85 %.
+Die Box über dem Systembilanz-Chart lädt den NRV-Saldo je Minute (`NrvSaldo/nrvSaldoMinute/Betrieblich`) und die NRV-Saldo-Ampel (`TrafficLight`) von netztransparenz.de. Ein Minutenwert erscheint in der API 104 bis 150 Sekunden nach dem Ende der Minute, meist nach 120 bis 125 Sekunden, auf netztransparenz.de zur selben Zeit (gemessen 04.12.2026). Der Server fragt ab 110 Sekunden alle 5 Sekunden, bis die Minute da ist, sonst alle 30 Sekunden; die Seite wartet per Long Poll und zeigt die Minute 1 bis 3 Sekunden nach der API. Werte zwischen −500 und +500 MW veröffentlichen die Netzbetreiber nur als „-“; im Chart ist das die graue Fläche. Über 60 Tage bis 02.12.2026 lagen 70 % aller Minuten in diesem Band, nachts bis 85 %.
 
 Der Chart zeigt die Stunde bis jetzt mit dem Vorzeichen der Systembilanz (−NRV-Saldo): nach oben lang, nach unten kurz. Die senkrechte Linie steht am Ende der neuesten gemeldeten Minute. Links davon ist jede Minute gemeldet, als Wert oder als „-“; eine fehlende Minute (N.A.) ist gelb schraffiert. Rechts davon bis jetzt ist schraffiert: noch nicht gemeldet. Die Ampel steht in der Kopfzeile, mit der Uhrzeit, seit der sie so steht.
 

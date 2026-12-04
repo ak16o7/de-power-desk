@@ -1119,10 +1119,34 @@
   // stay in the grey band. Below: the TSOs' NRV traffic light, the running and
   // the previous quarter-hour in counts, and how fresh the minutes are. The
   // server refreshes every 30 s; the page reloads it on /api/freshness.
+  // The page waits on /api/nrv-live?after=<mark> (long poll): the server answers
+  // as soon as it has a new minute or Ampel value, else 204 after 25 s. One
+  // loop per page; it stops when the tab is hidden or another day is shown and
+  // restarts on return (catchUp) or the next full load.
   async function loadLive() {
     if (!isLive()) { state.live = null; renderLive(); return; }
-    try { state.live = await getJSON('/api/nrv-live', 20000); } catch (_) { /* keep the last view */ }
-    renderLive();
+    if (state.liveLoop) return;
+    state.liveLoop = true;
+    try {
+      while (isLive() && document.visibilityState === 'visible') {
+        const mark = state.live?.mark;
+        const t0 = Date.now();
+        let r = null;
+        try {
+          const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 40000);
+          r = await fetch(`/api/nrv-live${mark ? `?after=${encodeURIComponent(mark)}` : ''}`, { signal: ctl.signal, headers: { Accept: 'application/json' } })
+            .finally(() => clearTimeout(to));
+        } catch (_) { r = null; }
+        if (r && r.status === 200) {
+          const body = await r.json().catch(() => null);
+          if (body && isLive()) { state.live = body; renderLive(); }
+        } else if (!r || r.status !== 204 || Date.now() - t0 < 5000) {
+          // error, or a server that does not wait (no background refresher): pause instead of spinning
+          await new Promise((res) => setTimeout(res, 15000));
+        }
+      }
+    } finally { state.liveLoop = false; }
+    if (!isLive()) { state.live = null; renderLive(); }
   }
   const AMPEL_COLORS = { blue: '#4f86c6', green: '#3f9c5a', yellow: '#d8a520', red: '#d64545' };
   function ampelKey(a) {
@@ -1141,6 +1165,7 @@
       return;
     }
     box.hidden = false;
+    state.liveDrawn = Date.now();
     const warn = cssVar('--warn');
     const keys = [bk(tr('tagLong'), cssVar('--pos')), bk(tr('tagShort'), cssVar('--neg')), bk(tr('keyDead'), cssVar('--mid'))];
     if (L.missing) keys.push(bk(tr('keyMissing'), warn));
@@ -1160,6 +1185,9 @@
     const R = Math.max(1000, Math.ceil((Math.max(0, ...vals.map((c) => Math.abs(c.v))) * 1.1) / 500) * 500);
     const top = R * 1.04;
     const only = (st) => cells.filter((c) => st.includes(c.state));
+    // Not yet published: from the frontier up to the running minute, counted here so it keeps up between answers.
+    const pending = [];
+    for (let t = Date.parse(L.newest_minute_end); t < Date.now(); t += M) pending.push({ t: new Date(t).toISOString() });
     // One trace per kind, all bars filling their minute; overlay so no trace shifts another.
     const barsOf = (arr, y, base, marker, tip, slot = 0.85) => ({
       type: 'bar', x: arr.map((c) => utcX(c.t)), y: arr.map(y), base: base === null ? undefined : arr.map(base),
@@ -1171,14 +1199,14 @@
       // Minutes in the band: invisible bars that only carry the tooltip.
       barsOf(only(['deadband']), () => 1000, () => -500, { color: 'rgba(0,0,0,0)' }, (c) => tr('liveDeadTip', { t: hhmm(c.t) })),
       // Not yet published, up to the running minute: hatched, edge to edge.
-      barsOf(only(['pending']), () => 2 * top, () => -top,
+      barsOf(pending, () => 2 * top, () => -top,
         { color: 'rgba(0,0,0,0)', pattern: { shape: '/', fgcolor: muted, size: 6, solidity: 0.18 }, line: { width: 0 } },
         (c) => tr('livePendingTip', { t: hhmm(c.t) }), 1),
       barsOf(only(['missing']), () => 2 * top, () => -top,
         { color: 'rgba(0,0,0,0)', pattern: { shape: 'x', fgcolor: warn, size: 6, solidity: 0.25 }, line: { width: 0 } },
         (c) => tr('liveMissingTip', { t: hhmm(c.t) }), 1),
     ];
-    const t0 = Date.parse(L.start), now = Math.max(Date.now(), Date.parse(cells[cells.length - 1].t) + M / 2), tn = Date.parse(L.newest_minute_end);
+    const t0 = Date.parse(L.start), tn = Date.parse(L.newest_minute_end), now = Math.max(Date.now(), tn + M / 2);
     const ticks = [];
     for (let t = Math.ceil(t0 / (15 * M)) * 15 * M; t <= now; t += 15 * M) ticks.push(t);
     const delay = Math.max(0, Math.round((Date.now() - tn) / M));
@@ -1251,7 +1279,8 @@
     state.reload = false;
     setStatus('warn', tr('loading'), '');
     $('refresh').classList.add('spinning');
-    await Promise.all([loadPanels(), loadLive()]);
+    loadLive();   // long-poll loop, runs on its own
+    await loadPanels();
     state.loading = false;
     $('refresh').classList.remove('spinning');
     arm();
@@ -1274,7 +1303,7 @@
         state.loading = false;
         $('refresh').classList.remove('spinning');
       }
-      if (f.live && f.live !== state.live?.updated) await loadLive();
+      if (!state.liveLoop && isLive()) loadLive();   // loop ended (tab was hidden): start it again
       updateStatus();
     } catch (_) { /* keep the current view; next poll retries */ }
   }
@@ -1312,6 +1341,7 @@
   }
   function tick() {
     refreshAges();
+    if (state.live && Date.now() - (state.liveDrawn || 0) > 10000) renderLive();   // the "now" edge moves on its own
     if (rollOver()) return;
     if (!$('auto').checked || !isLive() || state.loading) return;
     state.countdown = Math.max(0, Math.ceil((state.due - Date.now()) / 1000));
@@ -1389,7 +1419,7 @@
     $('day').addEventListener('change', () => { state.followToday = $('day').value === todayBerlin(); $('flowBorder').length = 1; state.zoom = {}; renderLive(); loadAll(); });
     $('today').addEventListener('click', () => { state.followToday = true; $('day').value = todayBerlin(); state.zoom = {}; loadAll(); });
     // Back to the tab, the phone unlocked, the network back: check at once.
-    const catchUp = () => { if (document.visibilityState === 'visible') { state.due = 0; tick(); } };
+    const catchUp = () => { if (document.visibilityState === 'visible') { state.due = 0; tick(); loadLive(); } };
     document.addEventListener('visibilitychange', catchUp);
     window.addEventListener('pageshow', catchUp);
     window.addEventListener('online', catchUp);

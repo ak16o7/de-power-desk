@@ -28,7 +28,7 @@ Unter den Kacheln zeigen die Panels den Verlauf des ganzen Liefertags. Fehlende 
 | Panel | Quelle | Abruf |
 |---|---|---|
 | Systembilanz, reBAP, Regelenergie | netztransparenz.de, ohne Zugang ENTSO-E A86/A85/A24 | jede Minute |
-| Systemlage live | netztransparenz.de, NRV-Saldo je Minute und NRV-Saldo-Ampel | alle 30 Sekunden |
+| Systemlage live | netztransparenz.de, NRV-Saldo je Minute und NRV-Saldo-Ampel | sobald veröffentlicht, Prüfung alle 5 Sekunden |
 | Erneuerbare | ENTSO-E A75, A69 | jede Minute |
 | Last | ENTSO-E A65 | jede Minute |
 | Grenzflüsse | ENTSO-E A11, A09 | alle 2 Minuten |

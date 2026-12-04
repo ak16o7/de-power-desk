@@ -1,7 +1,10 @@
 """Live box: minute NRV of the last hour and the NRV traffic light; the direction model (not shown) is still tested."""
+import asyncio
+import threading
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
+from unittest.mock import PropertyMock, patch
 
 from app import main as m, ntp
 
@@ -167,3 +170,87 @@ class TrackTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LiveRefreshTests(unittest.TestCase):
+    """The live lane runs every second but asks netztransparenz only when something is due."""
+    def setUp(self):
+        m.CACHE.clear()
+        m._LIVE_RAW.update({"minutes": None, "lights": None, "m_at": -1e9, "a_at": -1e9, "error": None})
+
+    def run_at(self, now, mono, published_until):
+        mins = minutes_until(published_until, ntp.DEADBAND, n=70)
+        lights = {published_until - MIN: "BLUE"}
+        with patch.object(m.ntp, 'configured', return_value=True), \
+                patch.object(m.ntp, 'fetch_minutes', return_value=mins) as fm, \
+                patch.object(m.ntp, 'fetch_traffic_light', return_value=lights) as fa:
+            changed = m.refresh_nrv_live(now, mono)
+        return fm.call_count, fa.call_count, changed
+
+    def test_fetches_only_when_the_next_minute_is_due(self):
+        t0 = datetime(2026, 12, 4, 1, 30, 0, tzinfo=UTC)
+        pub = datetime(2026, 12, 4, 1, 28, tzinfo=UTC)              # minute 01:27 is the newest (ends 01:28)
+        at = lambda s, until=pub: self.run_at(t0 + timedelta(seconds=s), float(s), until)
+        self.assertEqual(at(0), (1, 1, True))                       # first call: both
+        self.assertEqual(at(1)[:2], (0, 0))
+        self.assertEqual(at(20)[:2], (0, 0))                        # 01:28 not due before 01:29 + 110 s = 01:30:50
+        self.assertEqual(at(31)[:2], (1, 1))                        # 30 s since the last call: both
+        self.assertEqual(at(51)[:2], (1, 0))                        # due: minutes every 5 s
+        self.assertEqual(at(53)[:2], (0, 0))                        # not within 5 s
+        new = pub + MIN
+        self.assertEqual(at(56, new)[:2], (1, 0))                   # 01:28 arrives
+        self.assertEqual(at(57, new)[:2], (0, 1))                   # the Ampel is behind it: fetch it now
+        self.assertEqual(at(62, new)[:2], (0, 0))                   # all there, next minute due 01:31:50
+
+    def test_an_upstream_stall_slows_down_to_every_30_seconds(self):
+        t0 = datetime(2026, 12, 4, 1, 30, 0, tzinfo=UTC)
+        old = datetime(2026, 12, 4, 1, 20, tzinfo=UTC)              # ten minutes behind
+        self.assertEqual(self.run_at(t0, 0.0, old)[:2], (1, 1))
+        calls = [self.run_at(t0 + timedelta(seconds=s), float(s), old)[0] for s in range(1, 61)]
+        self.assertEqual(sum(calls), 2)                             # at 30 s and 60 s only
+
+    def test_upstream_error_keeps_the_last_minutes(self):
+        t0 = datetime(2026, 12, 4, 1, 30, 0, tzinfo=UTC)
+        self.run_at(t0, 0.0, datetime(2026, 12, 4, 1, 28, tzinfo=UTC))
+        with patch.object(m.ntp, 'configured', return_value=True), \
+                patch.object(m.ntp, 'fetch_minutes', side_effect=RuntimeError('HTTP 503')), \
+                patch.object(m.ntp, 'fetch_traffic_light', side_effect=RuntimeError('HTTP 503')), self.assertLogs('de_power_desk', level='WARNING'):
+            m.refresh_nrv_live(t0 + timedelta(seconds=40), 40.0)
+        live = m.CACHE.get(m.NRV_LIVE_KEY)
+        self.assertEqual((live["status"], live["newest_minute_end"][11:16]), ("ok", "02:28"))
+        self.assertEqual(live["ampel"]["level"], "blue")
+
+
+class LongPollTests(unittest.TestCase):
+    def setUp(self):
+        m.CACHE.clear()
+        self.payload = {"status": "ok", "newest_minute_end": "2026-12-04T02:28:00+01:00", "ampel": None}
+        self.payload["mark"] = m.live_mark(self.payload)
+        m.CACHE.set(m.NRV_LIVE_KEY, self.payload, 60)
+
+    def call(self, after=None, running=True, wait=0.6):
+        with patch.object(type(m.REFRESHER), 'running', new_callable=PropertyMock, return_value=running), \
+                patch.object(m, 'LIVE_WAIT_SECONDS', wait):
+            return asyncio.run(m.api_nrv_live(after))
+
+    def test_without_a_mark_it_answers_at_once(self):
+        self.assertEqual(self.call()["mark"], self.payload["mark"])
+
+    def test_nothing_new_answers_204_after_the_wait(self):
+        t = time.monotonic()
+        r = self.call(self.payload["mark"])
+        self.assertEqual(r.status_code, 204)
+        self.assertGreaterEqual(time.monotonic() - t, 0.5)
+
+    def test_new_data_during_the_wait_is_sent_right_away(self):
+        new = {**self.payload, "newest_minute_end": "2026-12-04T02:29:00+01:00"}
+        new["mark"] = m.live_mark(new)
+        threading.Timer(0.2, lambda: m.CACHE.set(m.NRV_LIVE_KEY, new, 60)).start()
+        t = time.monotonic()
+        r = self.call(self.payload["mark"], wait=5)
+        self.assertEqual(r["newest_minute_end"][11:16], "02:29")
+        self.assertLess(time.monotonic() - t, 1.5)
+
+    def test_without_the_refresher_it_never_waits(self):
+        self.assertEqual(self.call(self.payload["mark"], running=False).status_code, 204)
+        self.assertEqual(self.call("old", running=False)["mark"], self.payload["mark"])

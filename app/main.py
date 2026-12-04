@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import hmac
 import io
@@ -27,13 +28,14 @@ from urllib3.util.retry import Retry
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app import gapfill, ntp
 from app.quality import classify_notice, outage_breakdown, panel_quality
 
-VERSION = "5.10.3"
+VERSION = "5.10.4"
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 
@@ -2159,6 +2161,15 @@ AMPEL_STALE = timedelta(minutes=10)
 # times read as Berlin time), so the newest hour was missing. Asking up to an
 # hour ahead covers the newest minutes either way; extra minutes are ignored.
 LIVE_FETCH_AHEAD = timedelta(minutes=65)
+# Minute values appear in the API 104 to 150 s after the minute ends (measured
+# 04.12.2026, mostly 120-125 s), the same time as on netztransparenz.de. The
+# refresher asks for the next minute from 110 s on, every 5 s until it is there,
+# and at least every 30 s; the page waits on /api/nrv-live (long poll) and
+# gets it as soon as the server has it.
+NRV_PUBLISH_LAG = timedelta(seconds=110)
+LIVE_POLL_SECONDS = 5
+LIVE_MAX_AGE_SECONDS = 30
+LIVE_WAIT_SECONDS = 25
 
 
 def ampel_state(value: str | None) -> dict[str, Any] | None:
@@ -2231,9 +2242,64 @@ def build_nrv_live(now: datetime | None = None, minutes: dict[datetime, Any] | N
             "missing": sum(c["state"] == "missing" for c in cells), "minutes": cells, "ampel": ampel}
 
 
-def refresh_nrv_live() -> bool:
-    CACHE.set(NRV_LIVE_KEY, build_nrv_live(), 120)
-    return True
+def live_mark(payload: dict[str, Any] | None) -> str:
+    """What the page has seen: changes only with new minutes, a new Ampel minute or a status change."""
+    if not payload:
+        return ""
+    a = payload.get("ampel") or {}
+    return "|".join(str(x) for x in (payload.get("status"), payload.get("newest_minute_end"), a.get("minute_end"), a.get("value"), a.get("stale")))
+
+
+_LIVE_RAW: dict[str, Any] = {"minutes": None, "lights": None, "m_at": -1e9, "a_at": -1e9, "error": None}
+
+
+def refresh_nrv_live(now: datetime | None = None, mono: float | None = None) -> bool:
+    """Called every second by the live lane; asks netztransparenz only when
+    something is due: the minutes from 110 s after the next minute should have
+    ended (every 5 s until it is there) or after 30 s, the Ampel every 30 s or
+    when it is behind the minutes (every 5 s)."""
+    if not ntp.configured():
+        CACHE.set(NRV_LIVE_KEY, build_nrv_live(now), 120)
+        return False
+    now = (now or datetime.now(UTC)).astimezone(UTC)
+    mono = time.monotonic() if mono is None else mono
+    raw = _LIVE_RAW
+    newest = max((t for t, v in (raw["minutes"] or {}).items() if v is not None), default=None)
+    since_m, since_a = mono - raw["m_at"], mono - raw["a_at"]
+    # Fast polling only while the next minute is up to 2 min late; beyond that
+    # (an upstream stall) every 30 s, so a long gap costs no more calls.
+    late = None if newest is None else now - (newest + 2 * MIN1 + NRV_PUBLISH_LAG)
+    need_m = raw["minutes"] is None or since_m >= LIVE_MAX_AGE_SECONDS or \
+        (since_m >= LIVE_POLL_SECONDS and late is not None and timedelta(0) <= late < 2 * MIN1)
+    a_last = max((t for t, v in (raw["lights"] or {}).items() if ampel_state(v)), default=None)
+    need_a = raw["lights"] is None or since_a >= LIVE_MAX_AGE_SECONDS or \
+        (since_a >= LIVE_POLL_SECONDS and newest is not None and a_last is not None and newest - 3 * MIN1 <= a_last < newest)
+    if not (need_m or need_a):
+        return False
+    session = requests.Session()
+    if need_m:
+        raw["m_at"] = mono
+        try:
+            current = now.replace(second=0, microsecond=0)
+            raw["minutes"] = ntp.fetch_minutes(current - LIVE_WINDOW, now + LIVE_FETCH_AHEAD, session)
+            raw["error"] = None
+        except Exception as e:
+            LOG.warning("nrv live: %s", e)
+            raw["error"] = str(e)[:200]
+    if need_a:
+        raw["a_at"] = mono
+        try:
+            raw["lights"] = ntp.fetch_traffic_light(now - timedelta(hours=2), now + LIVE_FETCH_AHEAD, session)
+        except Exception as e:
+            LOG.warning("nrv traffic light: %s", e)
+    if raw["minutes"] is None:
+        payload = {**build_nrv_live(now, {}, raw["lights"] or {}), "status": "error", "error": raw["error"]}
+    else:
+        payload = build_nrv_live(now, raw["minutes"], raw["lights"] or {})
+    payload["mark"] = live_mark(payload)
+    before = CACHE.get_stale(NRV_LIVE_KEY, 300)
+    CACHE.set(NRV_LIVE_KEY, payload, 120)
+    return live_mark(before) != payload["mark"]
 
 
 def nrv_track(now: datetime | None = None, minutes: dict | None = None, qh: dict | None = None) -> dict[str, Any] | None:
@@ -2644,13 +2710,14 @@ class BackgroundRefresher:
         ("borders", int(os.getenv("REFRESH_BORDERS_SECONDS", "120"))),
         ("outages", int(os.getenv("REFRESH_OUTAGES_SECONDS", "600"))),  # 8 calls; unplanned outages matter
         # Live box: minute NRV (one netztransparenz call), new values arrive every minute.
-        ("nrv_live", int(os.getenv("REFRESH_NRV_LIVE_SECONDS", "30"))),
+        ("nrv_live", 1),   # decides itself what is due (refresh_nrv_live)
     )
     LANES: dict[str, tuple[str, ...]] = {"balancing": ("balancing",), "fast": ("renewables", "load"),
                                          "slow": ("day_ahead", "borders", "outages"), "live": ("nrv_live",)}
     # Jobs that rebuild another job's panel.
     PANEL_OF: dict[str, str] = {}
     TICK_SECONDS = 5
+    LANE_TICK = {"live": 1.0}
 
     def __init__(self) -> None:
         self._threads: list[threading.Thread] = []
@@ -2736,7 +2803,7 @@ class BackgroundRefresher:
         LOG.info("background refresher lane %s started: %s", lane, {n: e for n, e in self.SCHEDULE if n in self.LANES[lane]})
         while not self._stop.is_set():
             self.run_once(lane=lane)
-            self._stop.wait(self.TICK_SECONDS)
+            self._stop.wait(min(self.TICK_SECONDS, self.LANE_TICK.get(lane, self.TICK_SECONDS)))
 
     def start(self) -> None:
         if self.running:
@@ -2852,12 +2919,25 @@ def health():
 
 
 @app.get("/api/nrv-live")
-def api_nrv_live():
-    """Live box: minute NRV of the running quarter-hour and the direction of the next tradable one."""
-    hit = CACHE.get_stale(NRV_LIVE_KEY, 300)
-    if hit is None or not REFRESHER.running:
-        hit = CACHE.set(NRV_LIVE_KEY, build_nrv_live(), 20)
-    return hit
+async def api_nrv_live(after: str | None = None):
+    """Live box: minute NRV of the hour up to now and the NRV traffic light.
+    With ?after=<mark the page has>, waits up to 25 s for newer data (long
+    poll) and answers 204 if none came, so a new minute reaches the page within
+    about a second of the server having it."""
+    if not REFRESHER.running:
+        hit = CACHE.get(NRV_LIVE_KEY)
+        if hit is None:
+            built = await run_in_threadpool(build_nrv_live)
+            hit = CACHE.set(NRV_LIVE_KEY, {**built, "mark": live_mark(built)}, 20)
+        return Response(status_code=204) if after is not None and hit.get("mark") == after else hit
+    deadline = time.monotonic() + LIVE_WAIT_SECONDS
+    while True:
+        hit = CACHE.get_stale(NRV_LIVE_KEY, 300)
+        if hit is not None and (after is None or hit.get("mark") != after):
+            return hit
+        if time.monotonic() >= deadline:
+            return Response(status_code=204)
+        await asyncio.sleep(0.5)
 
 
 @app.get("/api/freshness")
