@@ -75,7 +75,7 @@
     priceEstNtp: [' · Schätzung der Netzbetreiber (AEP-Schätzer)', ' · TSO estimate (AEP-Schätzer)'], priceSettled: [' · abgerechnet', ' · settled'],
     priceMixed: [' · teils abgerechnet, sonst Schätzung', ' · partly settled, otherwise estimate'],
     priceLong: ['Preis lang', 'Price long'], priceShort: ['Preis kurz', 'Price short'],
-    regTitle: ['Regelenergie', 'Balancing energy'], regNote: ['MW · + = hochregeln (System kurz)', 'MW · + = upward regulation (system short)'], nrv: ['NRV-Saldo', 'NRV balance'],
+    regTitle: ['Regelenergie', 'Balancing energy'], regNote: ['MW · + = hochregeln (System kurz)', 'MW · + = upward regulation (system short)'], nrv: ['NRV-Saldo', 'NRV balance'], xb: ['aFRR über Grenzen', 'aFRR across borders'],
     // stat tiles
     errNow: ['Abweichung jetzt', 'Error now'], actMinusDaAt: ['Ist − Day-Ahead · {t}', 'vs. day-ahead · {t}'], mae: ['Mittlere Abweichung', 'Mean abs. error'],
     maeSub: ['Betrag, seit 00:00', 'absolute, since 00:00'], maxErr: ['Größte Abweichung', 'Largest error'], since0: ['seit 00:00', 'since 00:00'],
@@ -1046,10 +1046,13 @@
     // the German sign: + = Unterdeckung, hochregeln. The NRV line stays although the bars above show
     // −NRV: the gap is what came across borders (IGCC netting, PICASSO, MARI), 20.11.–03.12.2026 in
     // the median 79 % of the NRV-Saldo when |NRV| ≥ 300 MW, from 10 % to almost all of it.
+    // "aFRR über Grenzen" (netztransparenz SRL-Optimierung, PICASSO and IGCC, + = import) shows that
+    // part directly: NRV - aFRR - mFRR - it leaves a median 40 MW (before: 204 MW). Only with netztransparenz.
     const without = deSeries ? '' : ` (${tr('excl')} ${missing || '—'})`;
     const mfrrPts = (s['mFRR net DE'] || []).length ? s['mFRR net DE'] : s['mFRR net partial'];
-    const regKeys = [lk(tr('nrv'), cN, 'dot'), lk(`aFRR${without}`, cA), lk(`mFRR${without}`, cM)];
-    const reg = [s['NRV-Saldo'], deSeries ? s['aFRR net DE'] : s['aFRR net partial'], mfrrPts]
+    const xbPts = s['aFRR cross-border'] || [];
+    const regKeys = [lk(tr('nrv'), cN, 'dot'), lk(`aFRR${without}`, cA), ...(xbPts.length ? [lk(tr('xb'), cA, 'dash')] : []), lk(`mFRR${without}`, cM)];
+    const reg = [s['NRV-Saldo'], deSeries ? s['aFRR net DE'] : s['aFRR net partial'], ...(xbPts.length ? [xbPts] : []), mfrrPts]
       .map((pts, i) => line(pts, regKeys[i].name, regKeys[i].color, regKeys[i].dash));
     const range = xRange(bal, priceTr, reg);
 

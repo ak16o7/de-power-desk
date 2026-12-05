@@ -2,6 +2,14 @@
 
 Neueste Version zuerst.
 
+## 5.10.6 · aFRR über Grenzen im Regelenergie-Chart
+
+Neue gestrichelte Linie „aFRR über Grenzen“: aFRR, die über PICASSO und IGCC (Imbalance Netting) mit dem Ausland ausgetauscht wurde, netto, im Vorzeichen des NRV-Saldos (+ = deutscher Bedarf aus dem Ausland gedeckt). Quelle: netztransparenz.de, `NrvSaldo/SRLOptimierung`.
+
+Damit ist der Abstand zwischen NRV-Saldo und deutscher aFRR plus mFRR direkt ablesbar. Vom 20.11. bis 03.12.2026 (1.344 Viertelstunden) blieben nach Abzug dieser Linie im Median 40 MW Rest, vorher 204 MW; in 90 % der Viertelstunden höchstens 125 MW statt 512 MW. Der Rest ist vor allem Primärregelung. Beispiel 02.12. 19:15: NRV-Saldo 651 MW, deutsche aFRR 29 MW, über Grenzen 612 MW. Den mFRR-Austausch über MARI zeigt der Chart nicht: Er war im selben Zeitraum nur in 1 % der Viertelstunden ungleich null.
+
+Die Reihe ist optional wie die RZ-Salden: Fällt sie aus, bleibt der Rest des Panels unberührt. Kosten: ein netztransparenz-Abruf mehr pro Minute, zusammen mit der Live-Box etwa 11 pro Minute bei erlaubten 120.
+
 ## 5.10.5 · Minuten als Zeitraum in der Live-Box
 
 Tooltips der Live-Box nennen die Minute als Zeitraum: „18:52–18:53 · noch nicht gemeldet“ statt „18:52 · …“, passend zu „gemeldet bis 18:52“.

@@ -35,7 +35,7 @@ from fastapi.staticfiles import StaticFiles
 from app import gapfill, ntp
 from app.quality import classify_notice, outage_breakdown, panel_quality
 
-VERSION = "5.10.5"
+VERSION = "5.10.6"
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 
@@ -1976,8 +1976,8 @@ def _ntp_fingerprint(ntp_data: dict[str, Any] | None) -> str | None:
         if isinstance(v, dict):
             return sorted((k.isoformat() if isinstance(k, datetime) else str(k), canon(x)) for k, x in v.items())
         return v
-    keys = ("nrv", "afrr_up", "afrr_down", "mfrr_up", "mfrr_down", "aep", "rebap_short", "rebap_long",
-            "status", "quality", "aep_status", "rebap_status")
+    keys = ("nrv", "afrr_up", "afrr_down", "mfrr_up", "mfrr_down", "xb_up", "xb_down", "aep", "rebap_short", "rebap_long",
+            "status", "quality", "aep_status", "rebap_status", "xb_status")
     return repr([(k, canon(ntp_data.get(k))) for k in keys])
 
 
@@ -2404,6 +2404,7 @@ def build_balancing_ntp(d: Date, start: datetime, end: datetime, nd: dict[str, A
     balance = {t: -v for t, v in nrv.items()}  # MW, + = system long (Überdeckung)
     afrr = subtract_series(clip(nd["afrr_up"]), clip(nd["afrr_down"]))
     mfrr = subtract_series(clip(nd["mfrr_up"]), clip(nd["mfrr_down"]))
+    xb = subtract_series(clip(nd.get("xb_up")), clip(nd.get("xb_down")))   # aFRR across borders, + = import
     aep, settled_short, settled_long = clip(nd.get("aep")), clip(nd.get("rebap_short")), clip(nd.get("rebap_long"))
     dual = any(abs(settled_short[t] - settled_long[t]) > 1e-6 for t in set(settled_short) & set(settled_long))
     if dual:
@@ -2433,6 +2434,7 @@ def build_balancing_ntp(d: Date, start: datetime, end: datetime, nd: dict[str, A
             "System balance MW": as_points(balance),
             "Imbalance price": as_points(price_single), "Imbalance price long": as_points(price_long), "Imbalance price short": as_points(price_short),
             "NRV-Saldo": as_points(nrv), "aFRR net DE": as_points(afrr), "mFRR net DE": as_points(mfrr),
+            "aFRR cross-border": as_points(xb),
         },
         "kpi": {
             "imbalance_state": state, "imbalance_status": balance_status, "price_status": price_status,
@@ -2570,6 +2572,7 @@ def build_balancing(d: Date, start: datetime, end: datetime, parts: dict[str, An
     nrv = ntp_data["nrv"] if ntp_data else {}
     ntp_afrr_net = subtract_series(ntp_data["afrr_up"], ntp_data["afrr_down"]) if ntp_data else {}
     ntp_mfrr_net = subtract_series(ntp_data["mfrr_up"], ntp_data["mfrr_down"]) if ntp_data else {}
+    ntp_xb = subtract_series(ntp_data.get("xb_up") or {}, ntp_data.get("xb_down") or {}) if ntp_data else {}
     nrvp = latest_point(nrv)
 
     # "System now": A86 x 4 and -NRV-Saldo are the same quantity in MW
@@ -2628,6 +2631,7 @@ def build_balancing(d: Date, start: datetime, end: datetime, parts: dict[str, An
             "Net imbalance volume nowcast": as_points(imbalance_nowcast_series),
             "Imbalance price": as_points(price_single), "Imbalance price long": as_points(price_long), "Imbalance price short": as_points(price_short),
             "NRV-Saldo": as_points(nrv), "aFRR net DE": as_points(de_afrr), "mFRR net DE": as_points(de_mfrr),
+            "aFRR cross-border": as_points(ntp_xb),
         },
         "kpi": {
             "imbalance_volume_mwh": round(ivp[1], 3) if ivp else None, "imbalance_state": imbalance_state,
