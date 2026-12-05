@@ -265,17 +265,19 @@ def fetch_block(start: datetime, end: datetime, include_rz: bool = False, qualit
     separately: its status never changes the state of the core series.
 
     xb_up / xb_down: aFRR exchanged across borders through PICASSO and IGCC
-    ("SRL-Optimierung"); up - down > 0 is German need covered from abroad, in
-    the sign of the NRV-Saldo. NRV-Saldo - aFRR - mFRR - this left a median
-    40 MW (20.11.-03.12.2026, before 204 MW). Optional like the RZ-Saldo.
+    ("SRL-Optimierung"); xm_up / xm_down: mFRR through MARI ("MRL-Optimierung").
+    up - down > 0 is German need covered from abroad, in the sign of the
+    NRV-Saldo. NRV-Saldo - aFRR - mFRR - both leaves a median 43 MW
+    (05.10.-04.12.2026; without them 204 MW). Optional like the RZ-Saldo.
     """
     session = requests.Session()
     result: dict[str, Any] = {"status": {}, "diag": {}, "quality": {}, "nrv": {}, "afrr_up": {}, "afrr_down": {}, "mfrr_up": {},
                               "mfrr_down": {}, "xb_up": {}, "xb_down": {}, "xb_status": "no_data",
+                              "xm_up": {}, "xm_down": {}, "xm_status": "no_data",
                               "rz": {}, "rz_status": "not_requested", "aep": {}, "aep_status": "no_data",
                               "rebap_short": {}, "rebap_long": {}, "rebap_status": "not_requested"}
     jobs = {"nrv": "NrvSaldo/NRVSaldo", "afrr": "NrvSaldo/AktivierteSRL", "mfrr": "NrvSaldo/AktivierteMRL",
-            "xb": "NrvSaldo/SRLOptimierung"}
+            "xb": "NrvSaldo/SRLOptimierung", "xm": "NrvSaldo/MRLOptimierung"}
     if include_rz:
         jobs["rz"] = "NrvSaldo/RZSaldo"
 
@@ -335,8 +337,9 @@ def fetch_block(start: datetime, end: datetime, include_rz: bool = False, qualit
     # The optional RZ-Saldo must not turn the core NTP source "partial".
     if "rz" in result["status"]:
         result["rz_status"] = result["status"].pop("rz")
-    result["xb_status"] = result["status"].pop("xb", "no_data")   # optional, like the RZ-Saldo
-    result["quality"].pop("xb", None)
+    for opt in ("xb", "xm"):   # optional, like the RZ-Saldo
+        result[f"{opt}_status"] = result["status"].pop(opt, "no_data")
+        result["quality"].pop(opt, None)
     # AEP-Schätzer: the TSOs' estimate of the reBAP until it is settled
     # (EUR/MWh). ENTSO-E A85 republishes it 1:1 (checked 27./28.09. and
     # 30.11.2026: max. 0.005 EUR/MWh = rounding), later. Optional.

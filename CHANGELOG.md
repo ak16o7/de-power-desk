@@ -2,6 +2,14 @@
 
 Neueste Version zuerst.
 
+## 5.10.7 · „über Grenzen“ mit mFRR (MARI), eigene Farbe
+
+- Die Linie heißt jetzt „über Grenzen“ und enthält neben der aFRR über PICASSO und IGCC auch die mFRR über MARI (netztransparenz `NrvSaldo/MRLOptimierung`). Damit gilt: NRV-Saldo ≈ aFRR + mFRR + über Grenzen.
+- Eigene Farbe (Violett, Slot 7 der Referenzpalette, für dunkel und hell gegen aFRR und mFRR geprüft, auch für Farbsehschwäche) statt Grün gestrichelt wie die aFRR. In der Legende steht sie nach mFRR.
+- Warum MARI dazugehört, obwohl selten: 05.10.–04.12.2026 war der MARI-Austausch in 67 von 5.760 Viertelstunden ungleich null, bis 184 MW; die in Deutschland aktivierte mFRR nur in 40 Viertelstunden, höchstens 72 MW. Wenn mFRR läuft, kommt sie also meist aus dem Ausland. Beispiel 10.11. 07:45: NRV-Saldo 693 MW, deutsche aFRR 9 MW, über Grenzen 643 MW (davon 184 MW mFRR über MARI).
+- Rest nach Abzug: Median 43 MW über 60 Tage. In 5.10.6 stand, das sei „vor allem Primärregelung“; das ist nicht geprüft. Die Primärregelung gehört laut reBAP-Modellbeschreibung dazu, wie viel sie ausmacht, ist offen.
+- Ein Abruf mehr pro Minute, zusammen etwa 12 pro Minute bei erlaubten 120.
+
 ## 5.10.6 · aFRR über Grenzen im Regelenergie-Chart
 
 Neue gestrichelte Linie „aFRR über Grenzen“: aFRR, die über PICASSO und IGCC (Imbalance Netting) mit dem Ausland ausgetauscht wurde, netto, im Vorzeichen des NRV-Saldos (+ = deutscher Bedarf aus dem Ausland gedeckt). Quelle: netztransparenz.de, `NrvSaldo/SRLOptimierung`.

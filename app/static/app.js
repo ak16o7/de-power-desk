@@ -75,7 +75,7 @@
     priceEstNtp: [' · Schätzung der Netzbetreiber (AEP-Schätzer)', ' · TSO estimate (AEP-Schätzer)'], priceSettled: [' · abgerechnet', ' · settled'],
     priceMixed: [' · teils abgerechnet, sonst Schätzung', ' · partly settled, otherwise estimate'],
     priceLong: ['Preis lang', 'Price long'], priceShort: ['Preis kurz', 'Price short'],
-    regTitle: ['Regelenergie', 'Balancing energy'], regNote: ['MW · + = hochregeln (System kurz)', 'MW · + = upward regulation (system short)'], nrv: ['NRV-Saldo', 'NRV balance'], xb: ['aFRR über Grenzen', 'aFRR across borders'],
+    regTitle: ['Regelenergie', 'Balancing energy'], regNote: ['MW · + = hochregeln (System kurz)', 'MW · + = upward regulation (system short)'], nrv: ['NRV-Saldo', 'NRV balance'], xb: ['über Grenzen', 'across borders'],
     // stat tiles
     errNow: ['Abweichung jetzt', 'Error now'], actMinusDaAt: ['Ist − Day-Ahead · {t}', 'vs. day-ahead · {t}'], mae: ['Mittlere Abweichung', 'Mean abs. error'],
     maeSub: ['Betrag, seit 00:00', 'absolute, since 00:00'], maxErr: ['Größte Abweichung', 'Largest error'], since0: ['seit 00:00', 'since 00:00'],
@@ -1034,7 +1034,7 @@
     const bal = ntpMode ? bars(s['System balance MW'], 'y', 'MW', [tr('tagLong'), tr('tagShort')])
       : bars([...toMw(s['Net imbalance volume']), ...nowcast], 'y', 'MW', [tr('tagLong'), tr('tagShort')], prelimSet);
     const euro = { hovertemplate: '%{y:,.2f} €/MWh' };
-    const cP = cssVar('--s2'), cA = cssVar('--s3'), cM = cssVar('--s4'), cN = cssVar('--text-2'), cD = cssVar('--s1');
+    const cP = cssVar('--s2'), cA = cssVar('--s3'), cM = cssVar('--s4'), cN = cssVar('--text-2'), cD = cssVar('--s1'), cX = cssVar('--s5');
     // Day-ahead price (DE-LU) as the reference: dashed, as Day-Ahead is everywhere on the desk.
     const daPts = s['Day-ahead price'] || [];
     const reKeys = single ? [lk('reBAP', cP)] : [lk(tr('priceLong'), cP), lk(tr('priceShort'), cM, 'dash')];
@@ -1046,13 +1046,14 @@
     // the German sign: + = Unterdeckung, hochregeln. The NRV line stays although the bars above show
     // −NRV: the gap is what came across borders (IGCC netting, PICASSO, MARI), 20.11.–03.12.2026 in
     // the median 79 % of the NRV-Saldo when |NRV| ≥ 300 MW, from 10 % to almost all of it.
-    // "aFRR über Grenzen" (netztransparenz SRL-Optimierung, PICASSO and IGCC, + = import) shows that
-    // part directly: NRV - aFRR - mFRR - it leaves a median 40 MW (before: 204 MW). Only with netztransparenz.
+    // "über Grenzen" shows that part directly: aFRR through PICASSO and IGCC plus mFRR through MARI,
+    // net, + = import (netztransparenz SRL-/MRL-Optimierung). NRV - aFRR - mFRR - it leaves a median
+    // 43 MW, 05.10.-04.12.2026 (without it 204 MW). Only with netztransparenz.
     const without = deSeries ? '' : ` (${tr('excl')} ${missing || '—'})`;
     const mfrrPts = (s['mFRR net DE'] || []).length ? s['mFRR net DE'] : s['mFRR net partial'];
-    const xbPts = s['aFRR cross-border'] || [];
-    const regKeys = [lk(tr('nrv'), cN, 'dot'), lk(`aFRR${without}`, cA), ...(xbPts.length ? [lk(tr('xb'), cA, 'dash')] : []), lk(`mFRR${without}`, cM)];
-    const reg = [s['NRV-Saldo'], deSeries ? s['aFRR net DE'] : s['aFRR net partial'], ...(xbPts.length ? [xbPts] : []), mfrrPts]
+    const xbPts = s['Across borders'] || [];
+    const regKeys = [lk(tr('nrv'), cN, 'dot'), lk(`aFRR${without}`, cA), lk(`mFRR${without}`, cM), ...(xbPts.length ? [lk(tr('xb'), cX)] : [])];
+    const reg = [s['NRV-Saldo'], deSeries ? s['aFRR net DE'] : s['aFRR net partial'], mfrrPts, ...(xbPts.length ? [xbPts] : [])]
       .map((pts, i) => line(pts, regKeys[i].name, regKeys[i].color, regKeys[i].dash));
     const range = xRange(bal, priceTr, reg);
 

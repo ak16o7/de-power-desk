@@ -12,7 +12,7 @@
   <!-- Stored theme and language before first paint (no flash). Language: stored
        choice, else the browser language (German -> de, anything else -> en). -->
   <script>try{var d=document.documentElement,t=localStorage.getItem('dpd-theme'),l=localStorage.getItem('dpd-lang');d.dataset.theme=(t==='light'||t==='dark')?t:(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');d.lang=(l==='de'||l==='en')?l:(/^de\b/i.test(navigator.language||'de')?'de':'en');}catch(e){}</script>
-  <link rel="stylesheet" href="/static/style.css?v=5.10.6" />
+  <link rel="stylesheet" href="/static/style.css?v=5.10.7" />
   <script src="/static/plotly.min.js?v=3.3.1"></script>
 </head>
 <body data-refresh="__REFRESH_SECONDS__">
@@ -233,7 +233,7 @@
           <li><b>Preisachse:</b> Schlagen einzelne Preise extrem aus, deckt die Achse nur den Großteil der Werte ab (10–90-%-Spanne, je Seite um das 1,5-Fache erweitert). Was darüber hinausgeht, ist am Rand mit ▲/▼ markiert und im Kopf genannt; die Hover-Box zeigt immer den echten Wert.</li>
           <li><b>NRV-Saldo:</b> Saldo des deutschen Netzregelverbunds, also der gesamte Regelbedarf (positiv = Unterdeckung, es wird hochgeregelt).</li>
           <li><b>aFRR / mFRR:</b> tatsächlich aktivierte Regelenergie, Hochregeln minus Tiefregeln, für ganz Deutschland.</li>
-          <li><b>aFRR über Grenzen</b> (gestrichelt): aFRR, die über die europäischen Plattformen PICASSO und IGCC (Imbalance Netting) mit dem Ausland ausgetauscht wurde, netto; + heißt, ein Teil des deutschen Bedarfs wurde aus dem Ausland gedeckt (netztransparenz.de, SRL-Optimierung). NRV-Saldo ≈ aFRR + mFRR + aFRR über Grenzen; der Rest liegt im Median bei etwa 40 MW (20.11.–03.12.2026), vor allem Primärregelung.</li>
+          <li><b>über Grenzen:</b> Regelenergie, die über die europäischen Plattformen mit dem Ausland ausgetauscht wurde, netto: aFRR über PICASSO und IGCC (Imbalance Netting), mFRR über MARI (netztransparenz.de, SRL- und MRL-Optimierung). + heißt, ein Teil des deutschen Bedarfs wurde aus dem Ausland gedeckt. NRV-Saldo ≈ aFRR + mFRR + über Grenzen; der Rest liegt im Median bei etwa 40 MW (05.10.–04.12.2026), darin unter anderem die Primärregelung. Bei einem NRV-Saldo ab ±300 MW kam im Median 65 % über die Grenzen.</li>
           <li><b>Ohne netztransparenz-Zugang:</b> ENTSO-E (A86, A85, A24). Dort stehen dieselben Zahlen später: A86 × 4 = −NRV-Saldo (30.11.2026: im Mittel 1 MW Abweichung), A85 = AEP-Schätzer, der abgerechnete reBAP erst Wochen nach netztransparenz; in A24 fehlt Amprion.</li>
         </ul>
         <ul data-lang="en">
@@ -246,7 +246,7 @@
           <li><b>Price axis:</b> when single prices spike, the axis covers only the bulk of the values (10–90 % range, widened 1.5-fold to each side). What lies beyond is marked ▲/▼ at the edge and named in the head; the hover box always shows the true value.</li>
           <li><b>NRV balance:</b> balance of the German grid control cooperation (Netzregelverbund), i.e. the total balancing need (positive = deficit, upward regulation).</li>
           <li><b>aFRR / mFRR:</b> balancing energy actually activated, upward minus downward, for all of Germany.</li>
-          <li><b>aFRR across borders</b> (dashed): aFRR exchanged with other countries through the European platforms PICASSO and IGCC (imbalance netting), net; + means part of the German need was covered from abroad (netztransparenz.de, SRL-Optimierung). NRV balance ≈ aFRR + mFRR + aFRR across borders; the rest has a median of about 40 MW (20.11.–03.12.2026), mainly frequency containment reserve.</li>
+          <li><b>Across borders:</b> balancing energy exchanged with other countries through the European platforms, net: aFRR through PICASSO and IGCC (imbalance netting), mFRR through MARI (netztransparenz.de, SRL- and MRL-Optimierung). + means part of the German need was covered from abroad. NRV balance ≈ aFRR + mFRR + across borders; the rest has a median of about 40 MW (05.10.–04.12.2026), including frequency containment reserve. With an NRV balance of ±300 MW or more, a median 65 % came across borders.</li>
           <li><b>Without netztransparenz access:</b> ENTSO-E (A86, A85, A24). It carries the same figures, later: A86 × 4 = −NRV balance (30 Nov 2026: 1 MW apart on average), A85 = AEP-Schätzer, the settled reBAP only weeks after netztransparenz; A24 lacks Amprion.</li>
         </ul>
         <p class="muted" id="srcSysAll"></p>
@@ -263,6 +263,6 @@
     <div class="copy">© <span id="year">2026</span> Kaan Akdere · DE Power Desk</div>
   </footer>
 </main>
-<script src="/static/app.js?v=5.10.6"></script>
+<script src="/static/app.js?v=5.10.7"></script>
 </body>
 </html>

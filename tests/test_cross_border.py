@@ -1,5 +1,6 @@
-"""5.10.6: aFRR exchanged across borders (PICASSO and IGCC, netztransparenz
-SRL-Optimierung) as its own line in the balancing energy chart."""
+"""5.10.6/5.10.7: balancing energy exchanged across borders as its own line in
+the balancing energy chart: aFRR through PICASSO and IGCC (netztransparenz
+SRL-Optimierung) plus mFRR through MARI (MRL-Optimierung)."""
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -12,6 +13,8 @@ HEAD = ('Datum;Zeitzone;von;bis;Datenkategorie;Datentyp;Einheit;50Hertz (Positiv
         'TransnetBW (Positiv);Deutschland (Positiv);50Hertz (Negativ);Amprion (Negativ);TenneT TSO (Negativ);TransnetBW (Negativ);Deutschland (Negativ)\n')
 XB_CSV = HEAD + ('02.12.2026;UTC;18:15;18:30;SRL Optimierung;Betrieblich;MW;0;0;0;0;640,000;0;0;0;0;28,000\n'
                  '02.12.2026;UTC;18:30;18:45;SRL Optimierung;Betrieblich;MW;0;0;0;0;10,000;0;0;0;0;53,000\n')
+XM_CSV = HEAD + ('02.12.2026;UTC;18:15;18:30;MRL Optimierung;Betrieblich;MW;0;0;0;0;100,000;0;0;0;0;0,000\n'
+                 '02.12.2026;UTC;18:30;18:45;MRL Optimierung;Betrieblich;MW;0;0;0;0;0,000;0;0;0;0;0,000\n')
 NRV_CSV = ('Datum;Zeitzone;von;bis;Datenkategorie;Datentyp;Einheit;Deutschland\n'
            '02.12.2026;UTC;18:15;18:30;NRV-Saldo;Betrieblich;MW;651,000\n'
            '02.12.2026;UTC;18:30;18:45;NRV-Saldo;Betrieblich;MW;100,000\n')
@@ -20,12 +23,13 @@ T = datetime(2026, 12, 2, 18, 15, tzinfo=m.UTC)
 
 
 class CrossBorderTests(unittest.TestCase):
-    def fetch(self, xb):
+    def fetch(self, xb, xm=XM_CSV):
         def fake_get(session, path, s, e, diag=None):
-            if 'SRLOptimierung' in path:
-                if isinstance(xb, Exception):
-                    raise xb
-                return xb
+            for key, v in (('SRLOptimierung', xb), ('MRLOptimierung', xm)):
+                if key in path:
+                    if isinstance(v, Exception):
+                        raise v
+                    return v
             if 'NRVSaldo' in path:
                 return NRV_CSV
             raise LookupError('no data')
@@ -35,22 +39,31 @@ class CrossBorderTests(unittest.TestCase):
     def test_parsed_as_up_and_down_and_kept_out_of_the_core_status(self):
         b = self.fetch(XB_CSV)
         self.assertEqual((b['xb_up'][T], b['xb_down'][T]), (640.0, 28.0))
-        self.assertEqual(b['xb_status'], 'ok')
-        self.assertNotIn('xb', b['status'])
-        self.assertNotIn('xb', b['quality'])
+        self.assertEqual((b['xm_up'][T], b['xm_down'][T]), (100.0, 0.0))
+        self.assertEqual((b['xb_status'], b['xm_status']), ('ok', 'ok'))
+        self.assertFalse({'xb', 'xm'} & set(b['status']))
+        self.assertFalse({'xb', 'xm'} & set(b['quality']))
 
     def test_a_failure_never_breaks_the_block(self):
         b = self.fetch(RuntimeError('HTTP 500'))
         self.assertEqual((b['xb_status'], b['status']['nrv'], b['xb_up']), ('error', 'ok', {}))
 
-    def test_net_series_in_the_sign_of_the_nrv(self):
-        b = self.fetch(XB_CSV)
+    def series(self, b):
         panel = m.build_balancing_ntp(START.date(), START, START + timedelta(days=1), b)
-        xb = {p['t'][11:16]: p['v'] for p in panel['series']['aFRR cross-border']}
-        self.assertEqual(xb, {'19:15': 612.0, '19:30': -43.0})        # Berlin; + = covered from abroad
-        self.assertIn('aFRR cross-border', panel['series'])
+        return {p['t'][11:16]: p['v'] for p in panel['series']['Across borders']}
 
-    def test_chart_draws_it_dashed_next_to_afrr_only_when_present(self):
-        js = (Path(__file__).resolve().parents[1] / 'app' / 'static' / 'app.js').read_text()
-        self.assertIn("lk(tr('xb'), cA, 'dash')", js)
-        self.assertIn("...(xbPts.length ? [xbPts] : [])", js)
+    def test_net_series_adds_aFRR_and_mFRR_in_the_sign_of_the_nrv(self):
+        self.assertEqual(self.series(self.fetch(XB_CSV)), {'19:15': 712.0, '19:30': -43.0})   # Berlin; + = from abroad
+
+    def test_without_MARI_the_aFRR_part_stands(self):
+        b = self.fetch(XB_CSV, RuntimeError('HTTP 500'))
+        self.assertEqual(b['xm_status'], 'error')
+        self.assertEqual(self.series(b), {'19:15': 612.0, '19:30': -43.0})
+
+    def test_chart_draws_it_in_its_own_color_after_mFRR_only_when_present(self):
+        root = Path(__file__).resolve().parents[1] / 'app' / 'static'
+        js = (root / 'app.js').read_text()
+        self.assertIn("...(xbPts.length ? [lk(tr('xb'), cX)] : [])", js)
+        self.assertIn("mfrrPts, ...(xbPts.length ? [xbPts] : [])", js)
+        self.assertIn("cX = cssVar('--s5')", js)
+        self.assertEqual((root / 'style.css').read_text().count('--s5:'), 3)   # dark and both light blocks
