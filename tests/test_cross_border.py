@@ -60,10 +60,20 @@ class CrossBorderTests(unittest.TestCase):
         self.assertEqual(b['xm_status'], 'error')
         self.assertEqual(self.series(b), {'19:15': 612.0, '19:30': -43.0})
 
-    def test_chart_draws_it_in_its_own_color_after_mFRR_only_when_present(self):
+    def test_components_are_sent_separately_for_the_hover(self):
+        b = self.fetch(XB_CSV)
+        panel = m.build_balancing_ntp(START.date(), START, START + timedelta(days=1), b)
+        get = lambda n: {p['t'][11:16]: p['v'] for p in panel['series'][n]}
+        self.assertEqual(get('aFRR across borders'), {'19:15': 612.0, '19:30': -43.0})
+        self.assertEqual(get('mFRR across borders'), {'19:15': 100.0, '19:30': 0.0})
+
+    def test_chart_three_lines_split_in_the_hover_and_mFRR_as_markers(self):
         root = Path(__file__).resolve().parents[1] / 'app' / 'static'
         js = (root / 'app.js').read_text()
-        self.assertIn("...(xbPts.length ? [lk(tr('xb'), cX)] : [])", js)
-        self.assertIn("mfrrPts, ...(xbPts.length ? [xbPts] : [])", js)
+        self.assertIn("regKeys = [lk(tr('nrv'), cN, 'dot'), lk(tr('domestic'), cA), lk(tr('xb'), cX)];", js)
+        self.assertIn("`${fmt(va + vb)} MW · aFRR ${fmt(va)} · mFRR ${fmt(vb)}`", js)
+        self.assertIn("symbol: 'triangle-down'", js)
+        self.assertIn("meta: { decor: true } });", js)                    # markers stay out of the hover table
+        self.assertIn("kind: 'tri', toggle: false", js)
         self.assertIn("cX = cssVar('--s5')", js)
         self.assertEqual((root / 'style.css').read_text().count('--s5:'), 3)   # dark and both light blocks

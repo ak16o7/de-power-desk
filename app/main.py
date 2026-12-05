@@ -35,7 +35,7 @@ from fastapi.staticfiles import StaticFiles
 from app import gapfill, ntp
 from app.quality import classify_notice, outage_breakdown, panel_quality
 
-VERSION = "5.10.7"
+VERSION = "5.10.8"
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 
@@ -2444,6 +2444,8 @@ def build_balancing_ntp(d: Date, start: datetime, end: datetime, nd: dict[str, A
             "Imbalance price": as_points(price_single), "Imbalance price long": as_points(price_long), "Imbalance price short": as_points(price_short),
             "NRV-Saldo": as_points(nrv), "aFRR net DE": as_points(afrr), "mFRR net DE": as_points(mfrr),
             "Across borders": as_points(xb),
+            "aFRR across borders": as_points(subtract_series(clip(nd.get("xb_up")), clip(nd.get("xb_down")))),
+            "mFRR across borders": as_points(subtract_series(clip(nd.get("xm_up")), clip(nd.get("xm_down")))),
         },
         "kpi": {
             "imbalance_state": state, "imbalance_status": balance_status, "price_status": price_status,
@@ -2641,6 +2643,8 @@ def build_balancing(d: Date, start: datetime, end: datetime, parts: dict[str, An
             "Imbalance price": as_points(price_single), "Imbalance price long": as_points(price_long), "Imbalance price short": as_points(price_short),
             "NRV-Saldo": as_points(nrv), "aFRR net DE": as_points(de_afrr), "mFRR net DE": as_points(de_mfrr),
             "Across borders": as_points(ntp_xb),
+            "aFRR across borders": as_points(subtract_series(ntp_data.get("xb_up") or {}, ntp_data.get("xb_down") or {}) if ntp_data else {}),
+            "mFRR across borders": as_points(subtract_series(ntp_data.get("xm_up") or {}, ntp_data.get("xm_down") or {}) if ntp_data else {}),
         },
         "kpi": {
             "imbalance_volume_mwh": round(ivp[1], 3) if ivp else None, "imbalance_state": imbalance_state,

@@ -75,7 +75,7 @@
     priceEstNtp: [' · Schätzung der Netzbetreiber (AEP-Schätzer)', ' · TSO estimate (AEP-Schätzer)'], priceSettled: [' · abgerechnet', ' · settled'],
     priceMixed: [' · teils abgerechnet, sonst Schätzung', ' · partly settled, otherwise estimate'],
     priceLong: ['Preis lang', 'Price long'], priceShort: ['Preis kurz', 'Price short'],
-    regTitle: ['Regelenergie', 'Balancing energy'], regNote: ['MW · + = hochregeln (System kurz)', 'MW · + = upward regulation (system short)'], nrv: ['NRV-Saldo', 'NRV balance'], xb: ['über Grenzen', 'across borders'],
+    regTitle: ['Regelenergie', 'Balancing energy'], regNote: ['MW · + = hochregeln (System kurz)', 'MW · + = upward regulation (system short)'], nrv: ['NRV-Saldo', 'NRV balance'], xb: ['über Grenzen', 'across borders'], domestic: ['Inland', 'domestic'], mfrrRuns: ['mFRR läuft', 'mFRR running'],
     // stat tiles
     errNow: ['Abweichung jetzt', 'Error now'], actMinusDaAt: ['Ist − Day-Ahead · {t}', 'vs. day-ahead · {t}'], mae: ['Mittlere Abweichung', 'Mean abs. error'],
     maeSub: ['Betrag, seit 00:00', 'absolute, since 00:00'], maxErr: ['Größte Abweichung', 'Largest error'], since0: ['seit 00:00', 'since 00:00'],
@@ -734,6 +734,9 @@
   // dash pattern and toggle their series. Wraps on phones like any text.
   const DASH = { solid: '', dash: '5 3', dot: '0.5 3.5', dashdot: '6 3 0.5 3' };
   function swatch(k) {
+    if (k.kind === 'tri') {
+      return `<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 1.5H9L5 9Z" fill="${k.color}"/></svg>`;
+    }
     if (k.kind === 'bar') {
       return `<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2" fill="${k.color}" fill-opacity="${k.opacity ?? 1}"/></svg>`;
     }
@@ -1052,9 +1055,44 @@
     const without = deSeries ? '' : ` (${tr('excl')} ${missing || '—'})`;
     const mfrrPts = (s['mFRR net DE'] || []).length ? s['mFRR net DE'] : s['mFRR net partial'];
     const xbPts = s['Across borders'] || [];
-    const regKeys = [lk(tr('nrv'), cN, 'dot'), lk(`aFRR${without}`, cA), lk(`mFRR${without}`, cM), ...(xbPts.length ? [lk(tr('xb'), cX)] : [])];
-    const reg = [s['NRV-Saldo'], deSeries ? s['aFRR net DE'] : s['aFRR net partial'], mfrrPts, ...(xbPts.length ? [xbPts] : [])]
-      .map((pts, i) => line(pts, regKeys[i].name, regKeys[i].color, regKeys[i].dash));
+    let regKeys, reg;
+    if (xbPts.length) {
+      // Three lines: NRV-Saldo (need), Inland (aFRR + mFRR activated in Germany), über Grenzen
+      // (aFRR via PICASSO/IGCC + mFRR via MARI). The hover splits each into aFRR and mFRR.
+      // mFRR is zero in about 99 % of quarter-hours, so instead of two near-flat lines it
+      // shows as a marker on top wherever it runs (in Germany or via MARI).
+      const byT = (pts) => toMap((pts || []).filter((p) => isNum(p.v)));
+      const aIn = byT(s['aFRR net DE']), mIn = byT(mfrrPts), aX = byT(s['aFRR across borders']), mX = byT(s['mFRR across borders']);
+      const ts = (...maps) => [...new Set(maps.flatMap((mp) => [...mp.keys()]))].sort((u, v) => Date.parse(u) - Date.parse(v));
+      const sum = (a, b) => ts(a, b).filter((t) => a.has(t)).map((t) => ({ t, v: a.get(t) + (b.get(t) || 0) }));
+      const split = (a, b) => {
+        const at = new Map([...a.keys()].map((t) => [Date.parse(t), t]));
+        return (x) => {
+          const t = at.get(Date.parse(`${x}Z`));
+          if (!t) return '';
+          const va = a.get(t), vb = b.get(t) || 0;
+          return `${fmt(va + vb)} MW · aFRR ${fmt(va)} · mFRR ${fmt(vb)}`;
+        };
+      };
+      const withSplit = (tr_, a, b) => Object.assign(tr_, { customdata: tr_.x.map(split(a, b)), hovertemplate: '%{customdata}' });
+      regKeys = [lk(tr('nrv'), cN, 'dot'), lk(tr('domestic'), cA), lk(tr('xb'), cX)];
+      reg = [line(s['NRV-Saldo'], regKeys[0].name, cN, 'dot'),
+        withSplit(line(sum(aIn, mIn), regKeys[1].name, cA), aIn, mIn),
+        withSplit(line(sum(aX, mX), regKeys[2].name, cX), aX, mX)];
+      const runs = ts(mIn, mX).filter((t) => Math.abs(mIn.get(t) || 0) > 0.5 || Math.abs(mX.get(t) || 0) > 0.5);
+      if (runs.length) {
+        const vals = reg.flatMap((t) => t.y.filter(isNum)).concat(0);
+        const hi = Math.max(...vals), lo = Math.min(...vals);
+        const step = 15 * 60000;
+        reg.push({ type: 'scatter', mode: 'markers', x: runs.map((t) => utcX(Date.parse(t) + step / 2)), y: runs.map(() => hi + (hi - lo) * 0.08),
+          marker: { symbol: 'triangle-down', size: 9, color: cM }, cliponaxis: false, hoverinfo: 'skip', showlegend: false, meta: { decor: true } });
+        regKeys.push({ name: tr('mfrrRuns'), color: cM, kind: 'tri', toggle: false });
+      }
+    } else {
+      regKeys = [lk(tr('nrv'), cN, 'dot'), lk(`aFRR${without}`, cA), lk(`mFRR${without}`, cM)];
+      reg = [s['NRV-Saldo'], deSeries ? s['aFRR net DE'] : s['aFRR net partial'], mfrrPts]
+        .map((pts, i) => line(pts, regKeys[i].name, regKeys[i].color, regKeys[i].dash));
+    }
     const range = xRange(bal, priceTr, reg);
 
     const shapes = [];

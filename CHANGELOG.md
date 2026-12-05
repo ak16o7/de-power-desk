@@ -2,6 +2,13 @@
 
 Neueste Version zuerst.
 
+## 5.10.8 · Regelenergie: drei Linien, Aufteilung im Tooltip, mFRR als Markierung
+
+- Linien: NRV-Saldo (Bedarf), Inland (aFRR + mFRR, in Deutschland aktiviert), über Grenzen (aFRR über PICASSO und IGCC + mFRR über MARI). Die Hover-Box nennt je Linie aFRR und mFRR einzeln, etwa „über Grenzen 643 MW · aFRR 459 · mFRR 184“ (10.11. 07:45).
+- mFRR hat keine eigene Linie mehr: Sie war 05.10.–04.12.2026 in etwa 99 % der Viertelstunden null (Inland in 40, über MARI in 67 von 5.760). Wo sie läuft, steht ein ▼ über dem Chart.
+- Warum nicht in einer Summe „über Grenzen“ ohne Aufteilung: In 33 der 67 Viertelstunden mit MARI lief die mFRR gegen die Richtung der aFRR über die Grenzen und hob sie in der Summe teils auf (11.10. 05:15: +113 und −125 MW, Summe −12 MW). Die Hover-Box zeigt beides.
+- Ohne netztransparenz-Zugang bleibt der Chart wie bisher (aFRR und mFRR als Linien), weil die Daten über die Grenzen dann fehlen.
+
 ## 5.10.7 · „über Grenzen“ mit mFRR (MARI), eigene Farbe
 
 - Die Linie heißt jetzt „über Grenzen“ und enthält neben der aFRR über PICASSO und IGCC auch die mFRR über MARI (netztransparenz `NrvSaldo/MRLOptimierung`). Damit gilt: NRV-Saldo ≈ aFRR + mFRR + über Grenzen.
