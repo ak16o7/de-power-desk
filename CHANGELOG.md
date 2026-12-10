@@ -1,348 +1,348 @@
 # Changelog
 
-Neueste Version zuerst.
+Newest version first.
 
-## 5.10.8 · Regelenergie: drei Linien, Aufteilung im Tooltip, mFRR als Markierung
+## 5.10.8 · Balancing energy: three lines, split in the tooltip, mFRR as a marker
 
-- Linien: NRV-Saldo (Bedarf), Inland (aFRR + mFRR, in Deutschland aktiviert), über Grenzen (aFRR über PICASSO und IGCC + mFRR über MARI). Die Hover-Box nennt je Linie aFRR und mFRR einzeln, etwa „über Grenzen 643 MW · aFRR 459 · mFRR 184“ (10.11. 07:45).
-- mFRR hat keine eigene Linie mehr: Sie war 05.10.–04.12.2026 in etwa 99 % der Viertelstunden null (Inland in 40, über MARI in 67 von 5.760). Wo sie läuft, steht ein ▼ über dem Chart.
-- Warum nicht in einer Summe „über Grenzen“ ohne Aufteilung: In 33 der 67 Viertelstunden mit MARI lief die mFRR gegen die Richtung der aFRR über die Grenzen und hob sie in der Summe teils auf (11.10. 05:15: +113 und −125 MW, Summe −12 MW). Die Hover-Box zeigt beides.
-- Ohne netztransparenz-Zugang bleibt der Chart wie bisher (aFRR und mFRR als Linien), weil die Daten über die Grenzen dann fehlen.
+- Lines: NRV balance (demand), domestic (aFRR + mFRR activated in Germany), across borders (aFRR via PICASSO and IGCC + mFRR via MARI). The hover box lists aFRR and mFRR separately for each line, e.g. "across borders 643 MW · aFRR 459 · mFRR 184" (10 Nov 07:45).
+- mFRR no longer has its own line: from 5 Oct to 4 Dec 2026 it was zero in about 99 % of quarter hours (domestic in 40, via MARI in 67 of 5,760). Where it runs, a ▼ sits above the chart.
+- Why not a single "across borders" sum without the split: in 33 of the 67 quarter hours with MARI, mFRR ran against the direction of aFRR across the borders and partly cancelled it out in the sum (11 Oct 05:15: +113 and −125 MW, sum −12 MW). The hover box shows both.
+- Without netztransparenz access the chart stays as before (aFRR and mFRR as lines), because the cross-border data is missing then.
 
-## 5.10.7 · „über Grenzen“ mit mFRR (MARI), eigene Farbe
+## 5.10.7 · "Across borders" with mFRR (MARI), own colour
 
-- Die Linie heißt jetzt „über Grenzen“ und enthält neben der aFRR über PICASSO und IGCC auch die mFRR über MARI (netztransparenz `NrvSaldo/MRLOptimierung`). Damit gilt: NRV-Saldo ≈ aFRR + mFRR + über Grenzen.
-- Eigene Farbe (Violett, Slot 7 der Referenzpalette, für dunkel und hell gegen aFRR und mFRR geprüft, auch für Farbsehschwäche) statt Grün gestrichelt wie die aFRR. In der Legende steht sie nach mFRR.
-- Warum MARI dazugehört, obwohl selten: 05.10.–04.12.2026 war der MARI-Austausch in 67 von 5.760 Viertelstunden ungleich null, bis 184 MW; die in Deutschland aktivierte mFRR nur in 40 Viertelstunden, höchstens 72 MW. Wenn mFRR läuft, kommt sie also meist aus dem Ausland. Beispiel 10.11. 07:45: NRV-Saldo 693 MW, deutsche aFRR 9 MW, über Grenzen 643 MW (davon 184 MW mFRR über MARI).
-- Rest nach Abzug: Median 43 MW über 60 Tage. In 5.10.6 stand, das sei „vor allem Primärregelung“; das ist nicht geprüft. Die Primärregelung gehört laut reBAP-Modellbeschreibung dazu, wie viel sie ausmacht, ist offen.
-- Ein Abruf mehr pro Minute, zusammen etwa 12 pro Minute bei erlaubten 120.
+- The line is now called "across borders" and includes, besides aFRR via PICASSO and IGCC, mFRR via MARI (netztransparenz `NrvSaldo/MRLOptimierung`). So: NRV balance ≈ aFRR + mFRR + across borders.
+- Own colour (violet, slot 7 of the reference palette, checked against aFRR and mFRR in dark and light mode, including colour vision deficiency) instead of dashed green like aFRR. In the legend it comes after mFRR.
+- Why MARI belongs in, even though it is rare: from 5 Oct to 4 Dec 2026 the MARI exchange was non-zero in 67 of 5,760 quarter hours, up to 184 MW; mFRR activated in Germany only in 40 quarter hours, at most 72 MW. So when mFRR runs, it mostly comes from abroad. Example 10 Nov 07:45: NRV balance 693 MW, German aFRR 9 MW, across borders 643 MW (of which 184 MW mFRR via MARI).
+- What is left after subtracting: median 43 MW over 60 days. 5.10.6 said this was "mostly primary control"; that is not verified. Per the reBAP model description primary control is part of it; how much is open.
+- One more request per minute, about 12 per minute in total against 120 allowed.
 
-## 5.10.6 · aFRR über Grenzen im Regelenergie-Chart
+## 5.10.6 · aFRR across borders in the balancing energy chart
 
-Neue gestrichelte Linie „aFRR über Grenzen“: aFRR, die über PICASSO und IGCC (Imbalance Netting) mit dem Ausland ausgetauscht wurde, netto, im Vorzeichen des NRV-Saldos (+ = deutscher Bedarf aus dem Ausland gedeckt). Quelle: netztransparenz.de, `NrvSaldo/SRLOptimierung`.
+New dashed line "aFRR across borders": aFRR exchanged with other countries via PICASSO and IGCC (imbalance netting), net, with the sign of the NRV balance (+ = German demand covered from abroad). Source: netztransparenz.de, `NrvSaldo/SRLOptimierung`.
 
-Damit ist der Abstand zwischen NRV-Saldo und deutscher aFRR plus mFRR direkt ablesbar. Vom 20.11. bis 03.12.2026 (1.344 Viertelstunden) blieben nach Abzug dieser Linie im Median 40 MW Rest, vorher 204 MW; in 90 % der Viertelstunden höchstens 125 MW statt 512 MW. Der Rest ist vor allem Primärregelung. Beispiel 02.12. 19:15: NRV-Saldo 651 MW, deutsche aFRR 29 MW, über Grenzen 612 MW. Den mFRR-Austausch über MARI zeigt der Chart nicht: Er war im selben Zeitraum nur in 1 % der Viertelstunden ungleich null.
+This makes the gap between the NRV balance and German aFRR plus mFRR directly readable. From 20 Nov to 3 Dec 2026 (1,344 quarter hours), subtracting this line left a median remainder of 40 MW, 204 MW before; in 90 % of quarter hours at most 125 MW instead of 512 MW. The remainder is mostly primary control. Example 2 Dec 19:15: NRV balance 651 MW, German aFRR 29 MW, across borders 612 MW. The chart does not show the mFRR exchange via MARI: in the same period it was non-zero in only 1 % of quarter hours.
 
-Die Reihe ist optional wie die RZ-Salden: Fällt sie aus, bleibt der Rest des Panels unberührt. Kosten: ein netztransparenz-Abruf mehr pro Minute, zusammen mit der Live-Box etwa 11 pro Minute bei erlaubten 120.
+The series is optional like the control area balances: if it fails, the rest of the panel is unaffected. Cost: one more netztransparenz request per minute, about 11 per minute together with the live box, against 120 allowed.
 
-## 5.10.5 · Minuten als Zeitraum in der Live-Box
+## 5.10.5 · Minutes as a time range in the live box
 
-Tooltips der Live-Box nennen die Minute als Zeitraum: „18:52–18:53 · noch nicht gemeldet“ statt „18:52 · …“, passend zu „gemeldet bis 18:52“.
+Live box tooltips give the minute as a range: "18:52–18:53 · not reported yet" instead of "18:52 · …", matching "reported up to 18:52".
 
-Geprüft und verworfen: die NRV-Linie aus dem Regelenergie-Chart zu nehmen. Der Abstand zwischen NRV-Saldo und der in Deutschland aktivierten aFRR plus mFRR ist der Teil, der über die Grenzen ausgeglichen wurde (IGCC-Netting, PICASSO, MARI). Vom 20.11. bis 03.12.2026 (1.344 Viertelstunden) war das bei einem NRV-Saldo ab ±300 MW im Median 79 % des Saldos, im Einzelfall von fast nichts bis fast alles: am 02.12. um 06:45 kamen von 733 MW 666 MW aus deutscher aFRR, um 19:15 von 651 MW nur 29 MW. Ohne die Linie sähe man nur den deutschen Anteil und hielte das System für ruhiger, als es war.
+Checked and rejected: removing the NRV line from the balancing energy chart. The gap between the NRV balance and the aFRR plus mFRR activated in Germany is the part balanced across borders (IGCC netting, PICASSO, MARI). From 20 Nov to 3 Dec 2026 (1,344 quarter hours), with an NRV balance of ±300 MW or more, that was a median 79 % of the balance, and in single cases anything from almost nothing to almost all of it: on 2 Dec at 06:45, 666 of 733 MW came from German aFRR, at 19:15 only 29 of 651 MW. Without the line you would only see the German share and think the system was calmer than it was.
 
-## 5.10.4 · Minutenwerte so schnell wie bei netztransparenz
+## 5.10.4 · Minute values as fast as on netztransparenz
 
-Gemessen am 04.12.2026: Ein Minutenwert erscheint in der API 104 bis 150 Sekunden nach dem Ende der Minute, meist nach 120 bis 125 Sekunden, auf netztransparenz.de zur selben Zeit. Der Desk war bisher 10 bis 30 Sekunden später (Abruf alle 30 Sekunden), dazu kamen bis zu 15 Sekunden, bis die Seite nachfragte.
+Measured on 4 Dec 2026: a minute value appears in the API 104 to 150 seconds after the minute ends, usually after 120 to 125 seconds, and on netztransparenz.de at the same time. Until now the desk was 10 to 30 seconds later (polling every 30 seconds), plus up to 15 seconds until the page asked.
 
-- Der Server fragt die nächste Minute ab 110 Sekunden nach ihrem Ende alle 5 Sekunden ab, bis sie da ist, sonst alle 30 Sekunden. Die Ampel kommt alle 30 Sekunden und sofort, wenn sie hinter den Minutenwerten liegt. Hängt netztransparenz länger als 2 Minuten, wird nur noch alle 30 Sekunden gefragt.
-- Die Seite wartet auf `/api/nrv-live?after=…` (Long Poll): Der Server antwortet, sobald er eine neue Minute oder Ampel hat, sonst nach 25 Sekunden mit 204.
-- Ergebnis, gemessen bis zur Anzeige im Browser: 123 bis 124 Sekunden nach Minutenende, 1 bis 3 Sekunden nach der API.
-- Die schraffierte Fläche „noch nicht gemeldet“ wird jetzt im Browser bis jetzt gezogen und alle 10 Sekunden nachgeführt, ohne Anfrage.
+- From 110 seconds after a minute ends, the server polls every 5 seconds until it is there, otherwise every 30 seconds. The traffic light comes every 30 seconds, and immediately when it is behind the minute values. If netztransparenz hangs for more than 2 minutes, polling drops back to every 30 seconds.
+- The page waits on `/api/nrv-live?after=…` (long poll): the server answers as soon as it has a new minute or traffic light, otherwise after 25 seconds with 204.
+- Result, measured up to display in the browser: 123 to 124 seconds after the minute ends, 1 to 3 seconds after the API.
+- The hatched "not reported yet" area is now drawn up to now in the browser and moved along every 10 seconds, without a request.
 
-`REFRESH_NRV_LIVE_SECONDS` entfällt.
+`REFRESH_NRV_LIVE_SECONDS` is gone.
 
-## 5.10.3 · Live-Box schlank: ein Chart mit Meldegrenze, Ampel in der Kopfzeile
+## 5.10.3 · Slim live box: one chart with a reporting line, traffic light in the header
 
-Die vier Kacheln unter dem Minutenchart wiederholten, was der Chart schon zeigt, und brauchten zusammen rund 330 px. Der Streifen „noch offen“ hatte keine Uhrzeit, rechts davon lag bis zum Ende der Viertelstunde leere Zukunft.
+The four tiles under the minute chart repeated what the chart already shows and took about 330 px together. The "still open" strip had no time on it, and to its right lay empty future up to the end of the quarter hour.
 
-- Der Chart zeigt die Stunde bis jetzt, 130 px hoch, ohne Kacheln.
-- Eine senkrechte Linie markiert, bis wohin gemeldet ist: „gemeldet bis 00:40 · 3 min Verzug“. Links davon ist jede Minute gemeldet, als Wert oder als „-“ im Band ±500 MW. Rechts davon bis jetzt ist schraffiert, Tooltip je Minute „noch nicht gemeldet“. Fehlt links der Linie eine Minute, ist sie gelb schraffiert und steht in der Legende.
-- Die Ampel steht in der Kopfzeile: „Ampel blau · seit 23:15“, im Tooltip die Schwellen.
+- The chart shows the hour up to now, 130 px high, no tiles.
+- A vertical line marks how far data is reported: "reported up to 00:40 · 3 min delay". Left of it every minute is reported, as a value or as "-" in the ±500 MW band. Right of it, up to now, is hatched, tooltip per minute "not reported yet". If a minute is missing left of the line, it is hatched yellow and listed in the legend.
+- The traffic light sits in the header: "traffic light blue · since 23:15", thresholds in the tooltip.
 
-Tests: Ein Test zum Day-Ahead-Preis setzte Daten auf 10:00 des laufenden Tages und schlug deshalb vor 10:00 fehl; er nimmt jetzt die erste Viertelstunde des Tages.
+Tests: a day-ahead price test set data to 10:00 of the current day and therefore failed before 10:00; it now takes the first quarter hour of the day.
 
-## 5.10.2 · Live-Box verschwindet sofort beim Wechsel auf einen anderen Tag
+## 5.10.2 · Live box disappears immediately when switching to another day
 
-Lief beim Wechsel des Tages gerade eine Aktualisierung, blieb die Live-Box stehen, bis der neue Tag geladen war.
+If a refresh was running while the day was switched, the live box stayed until the new day had loaded.
 
-## 5.10.1 · Live-Box neu: Minutenchart und Ampel statt Prognose
+## 5.10.1 · New live box: minute chart and traffic light instead of a forecast
 
-Die Box aus 5.10.0 bestand aus 30 Minutenkacheln, die meist nur graue Striche zeigten: 70 % aller Minuten liegen zwischen −500 und +500 MW, und dafür veröffentlichen die Netzbetreiber keinen Wert (60 Tage bis 02.12.2026). Die Richtungsprognose stand als Schlagzeile da, obwohl sie über alle Viertelstunden nur 63 % traf, „immer kurz“ 59 %. Anfang Dezember war das System in 76 % der Viertelstunden kurz, ein Regime, auf das das Modell nicht trainiert ist. Die Live-Trefferquote „13 von 13“ beruhte auf zu wenigen Fällen.
+The box from 5.10.0 consisted of 30 minute tiles that mostly showed grey dashes: 70 % of all minutes lie between −500 and +500 MW, and for those the TSOs publish no value (60 days to 2 Dec 2026). The direction forecast stood there as a headline although over all quarter hours it was right only 63 % of the time, against 59 % for "always short". In early December the system was short in 76 % of quarter hours, a regime the model was not trained on. The live hit rate "13 of 13" rested on too few cases.
 
-Jetzt:
+Now:
 
-- Ein Chart der letzten Stunde je Minute, mit dem Vorzeichen der Systembilanz darunter (+ lang, − kurz). Das Band ±500 MW ist eine graue Fläche, noch nicht veröffentlichte Minuten sind schattiert.
-- Die NRV-Saldo-Ampel der Netzbetreiber (blau bis ±500 MW, grün bis 60 %, gelb bis 80 % der dimensionierten Regelreserve, darüber rot), mit Skala von lang bis kurz und seit wann sie so steht.
-- Die laufende und die vorige Viertelstunde in Zahlen: Minuten kurz, lang und im Band, die stärkste Minute.
-- Wie aktuell die Minutenwerte sind.
+- A chart of the last hour per minute, with the sign of the system balance below (+ long, − short). The ±500 MW band is a grey area, minutes not yet published are shaded.
+- The TSOs' NRV traffic light (blue up to ±500 MW, green up to 60 %, yellow up to 80 % of the dimensioned balancing reserve, red above), with a scale from long to short and how long it has been in that state.
+- The current and the previous quarter hour in numbers: minutes short, long and in the band, the strongest minute.
+- How fresh the minute values are.
 
-Die Prognose ist von der Seite genommen. Modell und `scripts/nrv_direction_fit.py` bleiben, die Trefferquote lässt sich jederzeit aus den Minutendaten nachrechnen. Sie kommt nur zurück, wenn sie nach dem Training über mehrere Wochen die übliche Quote zur Tageszeit und die letzte veröffentlichte Viertelstunde klar schlägt. Der stündliche Job für die Trefferquote entfällt.
+The forecast is off the page. The model and `scripts/nrv_direction_fit.py` stay; the hit rate can be recomputed from the minute data at any time. It only comes back if, after training, it clearly beats the usual rate for the time of day and the last published quarter hour over several weeks. The hourly hit-rate job is gone.
 
-netztransparenz hat am 03.12.2026 einzelne Ampel-Abrufe mit einem um eine Stunde nach hinten verschobenen Zeitfenster beantwortet; die neueste Stunde fehlte dann. Die Live-Abrufe fragen deshalb bis eine Stunde in die Zukunft, das deckt die neuesten Minuten in beiden Fällen ab. Zwei Abrufe alle 30 Sekunden (Minutenwerte und Ampel).
+On 3 Dec 2026 netztransparenz answered some traffic light requests with a time window shifted one hour back; the latest hour was then missing. The live requests therefore ask up to one hour into the future, which covers the latest minutes in both cases. Two requests every 30 seconds (minute values and traffic light).
 
-## 5.10.0 · Systemlage live
+## 5.10.0 · Live system state
 
-Neue Box oben im Panel Systembilanz, nur für heute und nur mit Zugang zu netztransparenz.de.
+New box at the top of the system balance panel, only for today and only with access to netztransparenz.de.
 
-- Links der NRV-Saldo je Minute für die vorige und die laufende Viertelstunde, etwa 2 Minuten verzögert, alle 30 Sekunden neu geladen. Rot kurz, blau lang, grau zwischen ±500 MW: In diesem Band veröffentlichen die Netzbetreiber nur „-“, keinen Wert.
-- Rechts die nächste Viertelstunde, die innerhalb einer Regelzone noch handelbar ist (Schluss 5 Minuten vor Lieferbeginn), mit Countdown und der Wahrscheinlichkeit, dass das System kurz ist. Eine Richtung steht erst ab 75 % da, sonst „keine klare Richtung“.
-- Modell: logistische Regression je Vorlauf aus den letzten 10 Minutenwerten, Viertelstunde in der Stunde und Tageszeit. Trainiert auf 04.10.–02.12.2026, Test auf dem letzten Drittel (1913 Viertelstunden). Zum Handelsschluss (7 Minuten nach dem neuesten Minutenwert): Signal in 25 % der Viertelstunden, davon 80 % richtig; „immer kurz“ liegt bei 59 %. Je früher, desto seltener ein Signal: 12 Minuten vorher 7 %. 30 Minuten vorher, also zum Handelsschluss zwischen Regelzonen, hat das Modell keine Aussagekraft; vor 22 Minuten zeigt die Box deshalb nichts.
-- Viertelstundenwerte des NRV-Saldos verbessern die Vorhersage nicht und gehen nicht ein.
-- Die Trefferquote in der Box zählt nur Viertelstunden nach dem Trainingszeitraum, über höchstens 7 Tage, stündlich neu gerechnet.
-- Systemlage, keine Handelsempfehlung: Bewusste Bilanzkreisabweichungen sind in Deutschland unzulässig.
+- Left: the NRV balance per minute for the previous and the current quarter hour, about 2 minutes delayed, reloaded every 30 seconds. Red short, blue long, grey between ±500 MW: in that band the TSOs publish only "-", no value.
+- Right: the next quarter hour that can still be traded within a control area (gate closure 5 minutes before delivery), with a countdown and the probability that the system is short. A direction only shows from 75 %, otherwise "no clear direction".
+- Model: logistic regression per lead time on the last 10 minute values, quarter hour within the hour and time of day. Trained on 4 Oct – 2 Dec 2026, tested on the last third (1,913 quarter hours). At gate closure (7 minutes after the latest minute value): signal in 25 % of quarter hours, 80 % of them right; "always short" is at 59 %. The earlier, the rarer a signal: 12 minutes before, 7 %. 30 minutes before, i.e. at cross-zonal gate closure, the model has no predictive power; before 22 minutes the box therefore shows nothing.
+- Quarter-hour values of the NRV balance do not improve the forecast and are not used.
+- The hit rate in the box only counts quarter hours after the training period, over at most 7 days, recomputed hourly.
+- System state, not a trading recommendation: deliberate balancing group deviations are not allowed in Germany.
 
-Neu: `GET /api/nrv-live`, `app/nrv_direction.json` (Gewichte), `scripts/nrv_direction_fit.py` (Neuanpassung aus netztransparenz.de, braucht numpy). Kosten: ein netztransparenz-Abruf alle 30 Sekunden, dazu stündlich drei für die Trefferquote. Tests: 13 neue in `tests/test_nrv_live.py`.
+New: `GET /api/nrv-live`, `app/nrv_direction.json` (weights), `scripts/nrv_direction_fit.py` (refit from netztransparenz.de, needs numpy). Cost: one netztransparenz request every 30 seconds, plus three per hour for the hit rate. Tests: 13 new in `tests/test_nrv_live.py`.
 
-## 5.9.5 · Day-Ahead-Preis kommt nach einem Fehler schneller zurück
+## 5.9.5 · Day-ahead price comes back faster after an error
 
-Nach dem Deploy von 5.9.4 fehlte die Preislinie, weil ein einzelner A44-Abruf fehlschlug und der nächste Versuch erst 15 Minuten später kam. Solange Preise fehlen, versucht der Desk es jetzt jede Minute. Ein schon vollständig geladener Tag bleibt nach einem Fehler stehen.
+After the 5.9.4 deploy the price line was missing because a single A44 request failed and the next attempt only came 15 minutes later. While prices are missing, the desk now retries every minute. A day that is already fully loaded stays as it is after an error.
 
-## 5.9.4 · Day-Ahead-Prognose: dokumentierte Prognosestände
+## 5.9.4 · Day-ahead forecast: documented forecast states
 
-Die Methodik nennt jetzt alle Prognosestände, die die Netzbetreiber selbst angeben: TenneT Wind 8:00, 50Hertz Wind und Solar 9:00, jeweils veröffentlicht um 18:00. Für die übrigen Prognosen ist der Stand nicht verifiziert. Die Day-Ahead-Prognose bleibt eine etablierte, frei verfügbare Referenz für die ursprüngliche Day-Ahead-Erwartung, kein Abbild des gehandelten Marktkonsenses.
+The methodology now names every forecast state the TSOs state themselves: TenneT wind 8:00, 50Hertz wind and solar 9:00, each published at 18:00. For the other forecasts the state is not verified. The day-ahead forecast remains an established, freely available reference for the original day-ahead expectation, not a picture of the consensus the market traded.
 
-## 5.9.3 · Day-Ahead-Prognose genau beschrieben
+## 5.9.3 · Day-ahead forecast described precisely
 
-Die Methodik sagte: „Prognose vom Vortag, 18:00 – das, was die Day-Ahead-Auktion eingepreist hat.“ Beides stimmte so nicht. 18:00 ist der Veröffentlichungsschluss (SMARD: „by 6pm each day“), nicht der Prognosestand; die Auktion schließt um 12:00. Nach Angaben der Netzbetreiber ist die Windprognose aber ein Stand von vor der Auktion: TenneT „estimated at 8 a.m. … published daily at 6 p.m.“, 50Hertz „those of 09:00 hrs the previous day … publication … at 18:00 hrs“. Für Solar und für Amprion und TransnetBW war kein Stand zu finden. Die Last-Prognose (A65) muss laut Verordnung (EU) 543/2013 spätestens zwei Stunden vor Schluss der Day-Ahead-Auktion veröffentlicht sein. Neu: „veröffentlicht bis 18:00, bei Wind Stand vor der Auktion; beste frei verfügbare Näherung für die Erwartung zur Auktion, nicht der Marktkonsens“. An den Daten ändert sich nichts.
+The methodology said: "Forecast from the day before, 18:00 – what the day-ahead auction priced in." Neither part was right. 18:00 is the publication deadline (SMARD: "by 6pm each day"), not the forecast state; the auction closes at 12:00. According to the TSOs, though, the wind forecast is a state from before the auction: TenneT "estimated at 8 a.m. … published daily at 6 p.m.", 50Hertz "those of 09:00 hrs the previous day … publication … at 18:00 hrs". For solar, and for Amprion and TransnetBW, no state could be found. The load forecast (A65) must be published no later than two hours before the day-ahead auction closes, under Regulation (EU) 543/2013. New: "published by 18:00, for wind a state from before the auction; best freely available approximation of the expectation at the auction, not the market consensus". The data does not change.
 
-## 5.9.2 · Physikalische Grenzflüsse alle 2 Minuten
+## 5.9.2 · Physical cross-border flows every 2 minutes
 
-- Der Grenzfluss-Job läuft alle 2 statt 4 Minuten. Die physikalischen Flüsse (A11, 22 Abrufe) kommen bei jedem Lauf, die Gesamtfahrpläne (A09 A05) bei jedem zweiten (180 s im Cache; eine bis zu 60 s späte Antwort läuft trotzdem rechtzeitig ab), die Day-Ahead-Fahrpläne wie seit v5.9.1 stündlich. Ein Lauf ohne Fahrpläne: 22 Abrufe, 12–16 s.
-- Neue Grenzflüsse stehen damit im Schnitt etwa eine Minute früher auf der Seite. ENTSO-E selbst veröffentlicht sie 23–34 Minuten nach der Viertelstunde (gemessen 01.12.2026).
-- Kosten: rund 30.300 statt 22.300 ENTSO-E-Abrufe am Tag, solange die Seite wach ist (mit netztransparenz rund 36.000 ausgehende Abrufe). Spitze rund 80 Abrufe pro Minute bei 400 erlaubten (der Desk bremst bei 300). Speicher aller Jobs 72 MB von 512 MB; ein Grenzfluss-Lauf 0,15 s CPU (lokal gemessen).
+- The cross-border job runs every 2 minutes instead of 4. Physical flows (A11, 22 requests) come on every run, total schedules (A09 A05) on every second one (180 s in the cache; an answer up to 60 s late still expires in time), day-ahead schedules hourly as since v5.9.1. A run without schedules: 22 requests, 12–16 s.
+- New cross-border flows therefore reach the page about a minute earlier on average. ENTSO-E itself publishes them 23–34 minutes after the quarter hour (measured 1 Dec 2026).
+- Cost: about 30,300 instead of 22,300 ENTSO-E requests a day while the page is awake (about 36,000 outgoing requests including netztransparenz). Peak about 80 requests per minute against 400 allowed (the desk throttles at 300). Memory for all jobs 72 MB of 512 MB; one cross-border run 0.15 s CPU (measured locally).
 
-Tests: 2 neue in `tests/test_fixed_docs.py` (Fahrpläne jeder zweite Lauf, Fehler werden nicht wiederverwendet).
+Tests: 2 new in `tests/test_fixed_docs.py` (schedules every second run, errors are not reused).
 
-## 5.9.1 · Schneller auf der Seite, mit weniger Abrufen
+## 5.9.1 · Faster on the page, with fewer requests
 
-Gemessen am 01.12.2026, 18:15–18:44, an der Live-Seite (5.9.0) gegen die Quellen selbst:
+Measured on 1 Dec 2026, 18:15–18:44, on the live page (5.9.0) against the sources themselves:
 
-| Daten | Quelle veröffentlicht nach Ende der Viertelstunde | Desk danach |
+| Data | Source publishes after the quarter hour ends | Desk after that |
 |---|---:|---:|
-| NRV-Saldo (netztransparenz) | 7–8 min | 10–32 s |
-| Wind Onshore (ENTSO-E) | 24–31 min | 37–50 s |
-| Last (ENTSO-E) | 39–46 min | 58–91 s |
-| Grenzfluss AT (ENTSO-E) | 24–31 min | 49–51 s |
+| NRV balance (netztransparenz) | 7–8 min | 10–32 s |
+| Wind onshore (ENTSO-E) | 24–31 min | 37–50 s |
+| Load (ENTSO-E) | 39–46 min | 58–91 s |
+| Cross-border flow AT (ENTSO-E) | 24–31 min | 49–51 s |
 
-Dazu kamen bis zu 30 s, bis der Browser nachfragte. Der Großteil des Verzugs liegt bei den Quellen; beim Desk war noch etwas zu holen:
+On top came up to 30 s until the browser asked. Most of the delay sits with the sources; on the desk side there was still something to gain:
 
-- **Feste Dokumente aus dem Cache.** Day-Ahead-Prognosen (A69 A01, A65 A01), der 08:00-Stand (A40) und die Day-Ahead-Fahrpläne (A09 A01) ändern sich nicht mehr, sobald sie den ganzen Tag abdecken. Dann bleiben sie 1 h im Cache (eine seltene späte Korrektur kommt also binnen einer Stunde an) statt alle 2 oder 5 Minuten neu geholt zu werden. Je Lauf: EE 2 statt 4, Last 1 statt 2, Grenzflüsse 45 statt 66 Abrufe. Geprüft: dieselben Reihen mit und ohne Cache.
-- **Parallel statt nacheinander.** EE holte vier Dokumente nacheinander; an langsamen Tagen dauerte ein Lauf bis 266 s (gemessen), länger als sein Takt. Jetzt laufen die Abrufe gleichzeitig (ein Lauf 18 s), bei der Last ebenso.
-- **Kürzere Takte, weniger Abrufe.** EE und Last jede Minute (statt alle 2), Grenzflüsse alle 4 (statt 5), Kraftwerke alle 10 Minuten (statt 15). ENTSO-E-Abrufe pro Tag, solange die Seite wach ist: rund 22.300 statt 24.100.
-- **Browser.** Prüft alle 15 statt 30 s (nur ein paar Bytes; Panels werden nur geladen, wenn sie neu sind). Die nächste Prüfung ist eine Uhrzeit, keine Zahl von Takten: Browser lassen Timer in Hintergrund-Tabs nur einmal pro Minute laufen, die 30 s wurden dort zu etwa 6 Minuten. Zurück im Tab, Handy entsperrt oder wieder online: sofort prüfen. Ein über Mitternacht offener Desk springt auf den neuen Tag, statt den Vortag eingefroren zu zeigen; ein bewusst gewählter Tag bleibt.
+- **Fixed documents from the cache.** Day-ahead forecasts (A69 A01, A65 A01), the 08:00 state (A40) and the day-ahead schedules (A09 A01) no longer change once they cover the whole day. They then stay in the cache for 1 h (so a rare late correction arrives within an hour) instead of being fetched every 2 or 5 minutes. Per run: renewables 2 instead of 4, load 1 instead of 2, cross-border 45 instead of 66 requests. Checked: the same series with and without the cache.
+- **In parallel instead of one after another.** Renewables fetched four documents in sequence; on slow days a run took up to 266 s (measured), longer than its interval. The requests now run at the same time (one run 18 s), same for load.
+- **Shorter intervals, fewer requests.** Renewables and load every minute (instead of every 2), cross-border every 4 (instead of 5), power plants every 10 minutes (instead of 15). ENTSO-E requests per day while the page is awake: about 22,300 instead of 24,100.
+- **Browser.** Checks every 15 instead of 30 s (only a few bytes; panels only load when they are new). The next check is a clock time, not a number of ticks: browsers run timers in background tabs only once a minute, so the 30 s became about 6 minutes there. Back in the tab, phone unlocked or back online: check immediately. A desk left open over midnight jumps to the new day instead of showing the previous day frozen; a day picked on purpose stays.
 
-Tests: 8 neue in `tests/test_fixed_docs.py` (vollständig/unvollständig, eine kurze Reihe hält das Dokument offen, keine Daten nicht cachen, welche Dokumente gecacht werden, EE-Abrufe gleichzeitig).
+Tests: 8 new in `tests/test_fixed_docs.py` (complete/incomplete, a short series keeps the document open, no data is not cached, which documents are cached, renewables requests run concurrently).
 
-## 5.9.0 · Day-Ahead-Preis neben dem reBAP
+## 5.9.0 · Day-ahead price next to the reBAP
 
-- **Day-Ahead im reBAP-Diagramm.** Preis der gekoppelten Day-Ahead-Auktion (SDAC) für DE-LU je Viertelstunde, gestrichelt wie jede Day-Ahead-Linie im Desk. Quelle ENTSO-E A44. Für DE-LU liefert ENTSO-E zwei Reihen: Sequenz 1 ist SDAC (15.10.2026: in 96 von 96 Viertelstunden gleich dem Spotpreis auf netztransparenz.de), Sequenz 2 eine andere Auktion (2 von 96 gleich). Vor dem 01.10.2025 stündlich; ein Stundenpreis gilt dann für seine vier Viertelstunden.
-- **Kennzahl „Day-Ahead“** mit „reBAP − DA“ für dieselbe Viertelstunde wie der reBAP daneben.
-- **Kein Mehraufwand im Minutentakt.** Der Preis steht seit etwa 13 Uhr am Vortag fest. Die langsame Spur holt ihn (ein Abruf), danach liegt er 6 Stunden im Cache; die Systembilanz liest nur den Cache, damit ein langsames ENTSO-E (30 s am 01.12.2026) sie nie aufhält. Nach einem Neustart erscheint die Linie spätestens mit der nächsten Minute. Fehlt der Preis oder scheitert der Abruf, bleibt das Panel wie bisher.
-- **Preisachse gegen Ausreißer.** Ein reBAP von 6.742 €/MWh (09.10.2026) oder −6.643 €/MWh (06.04.2026) drückte den Rest des Tages zu einem Strich zusammen. Jetzt deckt die Achse den Großteil der Werte ab: die 10–90-%-Spanne von reBAP und Day-Ahead, je Seite um das 1,5-Fache dieser Spanne erweitert (mindestens 50 €/MWh). Nur was darüber hinausgeht, wird abgeschnitten: Die Linie verlässt das Diagramm, ein ▲/▼ markiert die Viertelstunde am Rand, der Kopf nennt den Extremwert mit Uhrzeit und Anzahl, die Hover-Box zeigt den echten Wert. An normalen Tagen greift das nicht (01.12.2026: Achse wie bisher). Ausgeblendete Linien zählen nicht mit.
-- Negative Zahlen stehen jetzt überall mit echtem Minuszeichen (vorher „-38“ neben „−375“).
+- **Day-ahead in the reBAP chart.** Price of the coupled day-ahead auction (SDAC) for DE-LU per quarter hour, dashed like every day-ahead line on the desk. Source ENTSO-E A44. For DE-LU ENTSO-E delivers two series: sequence 1 is SDAC (15 Oct 2026: equal to the spot price on netztransparenz.de in 96 of 96 quarter hours), sequence 2 another auction (2 of 96 equal). Hourly before 1 Oct 2025; an hourly price then applies to its four quarter hours.
+- **Day-ahead metric** with "reBAP − DA" for the same quarter hour as the reBAP next to it.
+- **No extra load on the minute cycle.** The price is fixed from about 13:00 the day before. The slow lane fetches it (one request), then it stays in the cache for 6 hours; the system balance only reads the cache, so a slow ENTSO-E (30 s on 1 Dec 2026) never holds it up. After a restart the line appears with the next minute at the latest. If the price is missing or the request fails, the panel stays as before.
+- **Price axis against outliers.** A reBAP of 6,742 €/MWh (9 Oct 2026) or −6,643 €/MWh (6 Apr 2026) squashed the rest of the day into a flat line. The axis now covers most of the values: the 10–90 % range of reBAP and day-ahead, extended on each side by 1.5 times that range (at least 50 €/MWh). Only what goes beyond is cut: the line leaves the chart, a ▲/▼ marks the quarter hour at the edge, the header names the extreme value with time and count, and the hover box shows the real value. On normal days this does not kick in (1 Dec 2026: axis as before). Hidden lines do not count.
+- Negative numbers now use a real minus sign everywhere (before "-38" next to "−375").
 
-Tests: 10 neue in `tests/test_day_ahead.py` (Sequenzwahl am echten Dokument, komprimierte und stündliche Kurven, Cache, Fehler, Systembilanz ohne ENTSO-E-Abruf, Nachziehen der Preise).
+Tests: 10 new in `tests/test_day_ahead.py` (sequence choice on the real document, compressed and hourly curves, cache, errors, system balance without an ENTSO-E request, prices catching up).
 
-## 5.9.0 · Eine späte Regelzone friert die Seite nicht mehr ein
+## 5.9.0 · A late control area no longer freezes the page
 
-**Anlass.** ENTSO-E veröffentlicht die Deutschland-Summe für Erzeugung (A75) und Last (A65) erst, wenn alle vier Regelzonen geliefert haben. Am 26.10.2026 fehlte Amprions Solar-Ist von Mitternacht bis mindestens zum frühen Nachmittag, am 10.11.2026 lieferte Amprion ab 09:45 nichts mehr: Solar, Wind Onshore, Last und Residuallast standen über fünf Stunden still, während 50Hertz, TenneT und TransnetBW unter einer Stunde alt waren. Die Statusleiste meldete dabei „Alle Quellen vollständig“.
+**Why.** ENTSO-E only publishes the German total for generation (A75) and load (A65) once all four control areas have delivered. On 26 Oct 2026 Amprion's solar actuals were missing from midnight until at least early afternoon; on 10 Nov 2026 Amprion delivered nothing from 09:45: solar, onshore wind, load and residual load stood still for more than five hours while 50Hertz, TenneT and TransnetBW were less than an hour old. The status bar meanwhile said "All sources complete".
 
-- **Warnung statt grünem Haken.** `quality` sagt nur, ob Reihen vorhanden sind. Neu ist `freshness.stale`: Sind die offiziellen Ist-Werte am laufenden Tag älter als 90 Minuten (`STALE_ACTUAL_MINUTES`), wird die Statusleiste gelb und nennt die Regelzone, die fehlt, samt Uhrzeit. Bei den Grenzflüssen stehen die Grenzen ohne aktuelle Werte in der Kachel.
-- **Überbrückung (`app/gapfill.py`).** Die Deutschland-Summe ist exakt die Summe der vier Regelzonen (20.10.–09.11.2026, 2020 Viertelstunden, A75 Solar/Onshore/Offshore und A65, Ist und Day-Ahead: maximale Abweichung 0,0 MW). Ist die offizielle Summe älter als 75 Minuten (`GAPFILL_AFTER_MINUTES`), fragt das Desk die Regelzonen einzeln ab. Haben alle geliefert, ist deren Summe der Wert. Fehlt genau eine, wird sie geschätzt; fehlen zwei, bleibt die Lücke.
-- **Schätzung der fehlenden Regelzone.** Wind und Last: ihre eigene Day-Ahead-Prognose plus ihr letzter bekannter Fehler, der mit e^(−h/8 h) abklingt. Bei Wind und Solar übernimmt im selben Maß der Day-Ahead-Fehler der übrigen Regelzonen, skaliert auf die Größe der fehlenden; bei der Last nicht, dort überträgt sich der Fehler der Nachbarn nicht (geprüft, schlechter als ohne). Solar mit netztransparenz-Zugang: deren 15-Minuten-„Hochrechnung“ der Regelzone mal das Verhältnis ENTSO-E/Hochrechnung der 24 Stunden vor der Lücke. Schweigt die Hochrechnung zusammen mit der Regelzone (Amprion-Solar in der Nacht zum 01.12.2026: ENTSO-E und netztransparenz beide ab 30.11. 23:15 ohne Werte), gilt für die ganze Lücke das Verfahren ohne netztransparenz; nachts ist das 0 MW.
-- **Was die netztransparenz-Hochrechnung ist – und was nicht.** Sie enthält nur die von den Netzbetreibern selbst vermarkteten EEG-Mengen, nicht die Gesamterzeugung: bei Solar je nach Regelzone 26–68 % (Verhältnis ENTSO-E/Hochrechnung im Median 1,5–3,9; bei Amprion an 21 Tagen zwischen 1,48 und 1,68; r > 0,996 je Viertelstunde), bei Wind rund 1 %. Als Ersatz für die Summe taugt sie nicht, als Echtzeit-Form für die Solarerzeugung einer Regelzone schon. Für Wind ist sie unbrauchbar (RMSE 0,8–1,0 GW, schlechter als die Prognose).
-- **Kennzeichnung.** Offizielle Reihen bleiben unverändert (`… Actual`); die überbrückten Viertelstunden stehen getrennt in `… Actual Fill`. In der Oberfläche: gepunktete Fortsetzung der Ist-Linie, hellere Balken auf grauem Band, „≈“ und „Amprion geschätzt“ in der Kachel, ein Hinweis unter dem Diagramm. Kennzahlen `kpi.estimated`, `kpi.official_as_of`, `freshness.filled_through` und der Block `gapfill` (wer fehlt seit wann, Verfahren je Technologie). Der offizielle Wert ersetzt den vorläufigen, sobald er da ist.
-- **Sicherungen.** Vor jeder Überbrückung müssen die Regelzonen an der jüngsten gemeinsamen Viertelstunde die offizielle Summe treffen (±0,2 %); sonst fehlt eine Regelzone schon länger als das Abfragefenster und es wird nichts gebildet. Eine fehlgeschlagene Abfrage zählt nie als „nicht geliefert“. Scheitert die Überbrückung an ENTSO-E, gilt die letzte gelungene bis zu 30 Minuten weiter. Nach 24 Stunden Funkstille wird nicht mehr geschätzt. Vergangene Tage werden nie überbrückt.
-- **Kosten.** Nur solange die Summe hängt: 4 Abfragen (Regelzonen) plus 1 je fehlender Regelzone (ihre Prognose) je Panel und Aktualisierung, mit Zugang 1 Abfrage bei netztransparenz. `GAPFILL=0` schaltet die Überbrückung ab; die Warnung bleibt.
+- **A warning instead of a green tick.** `quality` only says whether series exist. New is `freshness.stale`: if the official actuals for the current day are older than 90 minutes (`STALE_ACTUAL_MINUTES`), the status bar turns yellow and names the missing control area and the time. For cross-border flows, the tile lists the borders without current values.
+- **Bridge (`app/gapfill.py`).** The German total is exactly the sum of the four control areas (20 Oct – 9 Nov 2026, 2,020 quarter hours, A75 solar/onshore/offshore and A65, actual and day-ahead: maximum deviation 0.0 MW). If the official total is older than 75 minutes (`GAPFILL_AFTER_MINUTES`), the desk queries the control areas one by one. If all have delivered, their sum is the value. If exactly one is missing, it is estimated; if two are missing, the gap stays.
+- **Estimating the missing control area.** Wind and load: its own day-ahead forecast plus its last known error, decaying with e^(−h/8 h). For wind and solar the day-ahead error of the other control areas takes over to the same degree, scaled to the size of the missing one; not for load, where the neighbours' error does not carry over (checked, worse than without). Solar with netztransparenz access: their 15-minute "Hochrechnung" (extrapolation) for the control area times the ratio ENTSO-E/extrapolation over the 24 hours before the gap. If the extrapolation goes silent together with the control area (Amprion solar in the night to 1 Dec 2026: ENTSO-E and netztransparenz both without values from 30 Nov 23:15), the method without netztransparenz applies to the whole gap; at night that is 0 MW.
+- **What the netztransparenz extrapolation is – and what it isn't.** It only contains the EEG volumes the TSOs market themselves, not total generation: for solar 26–68 % depending on the control area (ratio ENTSO-E/extrapolation, median 1.5–3.9; for Amprion between 1.48 and 1.68 on 21 days; r > 0.996 per quarter hour), for wind about 1 %. It does not work as a replacement for the total, but it does as a real-time shape of a control area's solar output. For wind it is useless (RMSE 0.8–1.0 GW, worse than the forecast).
+- **Labelling.** Official series stay unchanged (`… Actual`); the bridged quarter hours are kept separately in `… Actual Fill`. In the interface: a dotted continuation of the actual line, lighter bars on a grey band, "≈" and "Amprion estimated" in the tile, a note under the chart. Metrics `kpi.estimated`, `kpi.official_as_of`, `freshness.filled_through` and the `gapfill` block (who has been missing since when, method per technology). The official value replaces the preliminary one as soon as it arrives.
+- **Safeguards.** Before any bridging, the control areas must match the official total at the latest common quarter hour (±0.2 %); otherwise a control area has been missing for longer than the query window and nothing is built. A failed query never counts as "not delivered". If the bridge fails on ENTSO-E, the last successful one stays valid for up to 30 minutes. After 24 hours of silence nothing is estimated anymore. Past days are never bridged.
+- **Cost.** Only while the total is stuck: 4 queries (control areas) plus 1 per missing control area (its forecast) per panel and refresh, with access 1 query at netztransparenz. `GAPFILL=0` turns the bridge off; the warning stays.
 
-**Rückrechnung** (`scripts/gapfill_backtest.py`, 20.10.–09.11.2026): Für jede Regelzone, jede Technologie und 455 Lückenbeginne (stündlich) werden die Werte der Regelzone ausgeblendet und die Summe mit demselben Code wie im Betrieb neu gebildet. RMSE der Deutschland-Summe in MW nach Stunden Funkstille. „nur DA“: derselbe Fehler, wenn man für die fehlende Regelzone einfach ihre Day-Ahead-Prognose nimmt (die naheliegende Alternative; hängt nicht von der Lückenlänge ab). „Signal“ ist die Streuung des echten Day-Ahead-Fehlers, also der Größe, die die Kachel zeigt.
+**Replay** (`scripts/gapfill_backtest.py`, 20 Oct – 9 Nov 2026): for every control area, every technology and 455 gap starts (hourly), the control area's values are hidden and the total is rebuilt with the same code as in production. RMSE of the German total in MW by hours of silence. "DA only": the same error if you simply take the missing control area's day-ahead forecast (the obvious alternative; does not depend on gap length). "Signal" is the spread of the real day-ahead error, i.e. the quantity the tile shows.
 
-| Ausgeblendet | Größe | Verfahren | 1 h | 2 h | 4 h | 6 h | 12 h | 24 h | nur DA | Signal |
+| Hidden | Quantity | Method | 1 h | 2 h | 4 h | 6 h | 12 h | 24 h | DA only | Signal |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Amprion | Solar (Tagstunden) | netztransparenz × Verhältnis | 202 | 211 | 221 | 226 | 226 | 220 | 679 | 1856 |
-| Amprion | Solar (Tagstunden) | ohne netztransparenz | 346 | 544 | 675 | 664 | 674 | 685 | 679 | 1856 |
-| Amprion | Wind Onshore | Prognose + Fehler | 221 | 335 | 448 | 493 | 534 | 538 | 625 | 1684 |
-| Amprion | Last | Prognose + Fehler | 830 | 877 | 992 | 1041 | 1126 | 1184 | 1211 | 1778 |
-| Amprion | **Wind + Solar** | zusammen | 253 | 353 | 455 | 499 | 540 | 542 | 736 | 2229 |
-| Amprion | **Residuallast** | zusammen | 895 | 986 | 1140 | 1212 | 1306 | 1355 | 1386 | 2688 |
-| 50Hertz | Wind + Solar | zusammen | 322 | 451 | 566 | 604 | 607 | 607 | 745 | 2229 |
-| TenneT | Wind + Solar | zusammen | 521 | 743 | 954 | 1037 | 1045 | 1062 | 1387 | 2229 |
-| TransnetBW | Wind + Solar | zusammen | 130 | 153 | 172 | 176 | 174 | 167 | 306 | 2229 |
-| 50Hertz | Residuallast | zusammen | 477 | 703 | 940 | 1075 | 1214 | 1276 | 1288 | 2688 |
-| TenneT | Residuallast | zusammen | 682 | 987 | 1294 | 1458 | 1639 | 1671 | 2120 | 2688 |
-| TransnetBW | Residuallast | zusammen | 205 | 291 | 377 | 409 | 435 | 450 | 607 | 2688 |
+| Amprion | Solar (daylight hours) | netztransparenz × ratio | 202 | 211 | 221 | 226 | 226 | 220 | 679 | 1856 |
+| Amprion | Solar (daylight hours) | without netztransparenz | 346 | 544 | 675 | 664 | 674 | 685 | 679 | 1856 |
+| Amprion | Wind onshore | forecast + error | 221 | 335 | 448 | 493 | 534 | 538 | 625 | 1684 |
+| Amprion | Load | forecast + error | 830 | 877 | 992 | 1041 | 1126 | 1184 | 1211 | 1778 |
+| Amprion | **Wind + solar** | combined | 253 | 353 | 455 | 499 | 540 | 542 | 736 | 2229 |
+| Amprion | **Residual load** | combined | 895 | 986 | 1140 | 1212 | 1306 | 1355 | 1386 | 2688 |
+| 50Hertz | Wind + solar | combined | 322 | 451 | 566 | 604 | 607 | 607 | 745 | 2229 |
+| TenneT | Wind + solar | combined | 521 | 743 | 954 | 1037 | 1045 | 1062 | 1387 | 2229 |
+| TransnetBW | Wind + solar | combined | 130 | 153 | 172 | 176 | 174 | 167 | 306 | 2229 |
+| 50Hertz | Residual load | combined | 477 | 703 | 940 | 1075 | 1214 | 1276 | 1288 | 2688 |
+| TenneT | Residual load | combined | 682 | 987 | 1294 | 1458 | 1639 | 1671 | 2120 | 2688 |
+| TransnetBW | Residual load | combined | 205 | 291 | 377 | 409 | 435 | 450 | 607 | 2688 |
 
-Lesart und Grenzen:
+How to read it, and the limits:
 
-- Fehlt Amprion, liegt der Fehler der Wind-und-Solar-Summe bei 11 % (1 h) bis 24 % (24 h) des Signals. Eine Abweichung von 300 MW ist nach vier Stunden Lücke nicht mehr von null zu unterscheiden; eine von 2 GW schon.
-- Die Residuallast ist deutlich gröber (33–50 % des Signals), weil die Last einer Regelzone sich aus den anderen nicht ableiten lässt. Sie ist ein Anhaltspunkt, kein Messwert.
-- **Gegen „nur DA“:** In der ersten Stunde ist die Schätzung 1,5- bis 3-mal genauer (bei der Last am wenigsten), Solar mit netztransparenz den ganzen Tag rund dreimal. Danach schrumpft der Vorsprung: Amprion-Solar ohne netztransparenz ist nach etwa vier Stunden gleichauf mit der Prognose, bei Amprion und 50Hertz auch Last und Residuallast nach 24 Stunden; bei TenneT und TransnetBW bleibt die Residuallast gut 20 % besser. Einzelne Größen liegen nach 24 Stunden leicht darüber (50Hertz: Solar ohne netztransparenz 776 statt 721 MW, Wind 620 statt 582 MW; nicht in der Tabelle); die Summen Wind + Solar bleiben überall darunter.
-- Fehlt TenneT (43 % des Onshore-Winds, der größte Teil des Offshore-Winds), bleibt der Fehler am größten, rund 1 GW nach vier Stunden, aber unter TenneTs eigener Prognose. Offshore hat nur zwei Regelzonen; dort gibt es keinen Quervergleich.
-- **Erster echter Fall, 01.12.2026:** Amprion-Solar fehlte auf ENTSO-E und netztransparenz von 30.11. 23:15 bis zum Nachmittag, also galt das Verfahren ohne netztransparenz. Gegen die später gelieferten Werte: Fehler der Deutschland-Solarsumme 163 MW (33 Tagesviertelstunden 08:00–16:00), höchstens 377 MW; Amprions Prognose allein hätte 118 MW gehabt. Die Kachel hätte um 12:00 +1,19 GW über Day-Ahead gezeigt, echt waren +1,03 GW.
-- Die Stichprobe sind drei Herbstwochen. Regeln Direktvermarkter Solar bei negativen Preisen ab, während die fest vergüteten Anlagen weiterlaufen, verschiebt sich das Verhältnis zur netztransparenz-Hochrechnung. Das kommt vor allem im Sommer vor und ist hier nicht geprüft.
-- Die Tabelle ist in-sample: An dieser Stichprobe gewählt wurden die Abklingzeit (8 h aus 2/4/8 h) und das Verfahren je Größe (Quervergleich bei Wind und Solar ja, bei Last nein; netztransparenz bei Solar ja, bei Wind nein). Auf neuen Daten ist mit etwas größeren Fehlern zu rechnen.
+- With Amprion missing, the error of the wind-and-solar total is 11 % (1 h) to 24 % (24 h) of the signal. A deviation of 300 MW can no longer be told apart from zero after a four-hour gap; one of 2 GW can.
+- Residual load is much coarser (33–50 % of the signal), because a control area's load cannot be derived from the others. It is a pointer, not a measurement.
+- **Against "DA only":** in the first hour the estimate is 1.5 to 3 times more accurate (least for load), solar with netztransparenz about three times all day. After that the lead shrinks: Amprion solar without netztransparenz is level with the forecast after about four hours, and for Amprion and 50Hertz load and residual load are level after 24 hours too; for TenneT and TransnetBW residual load stays a good 20 % better. Some quantities end up slightly above after 24 hours (50Hertz: solar without netztransparenz 776 instead of 721 MW, wind 620 instead of 582 MW; not in the table); the wind + solar totals stay below everywhere.
+- If TenneT is missing (43 % of onshore wind, most of offshore wind), the error stays largest, about 1 GW after four hours, but below TenneT's own forecast. Offshore has only two control areas, so there is no cross-check there.
+- **First real case, 1 Dec 2026:** Amprion solar was missing on ENTSO-E and netztransparenz from 30 Nov 23:15 into the afternoon, so the method without netztransparenz applied. Against the values delivered later: error of the German solar total 163 MW (33 daytime quarter hours 08:00–16:00), at most 377 MW; Amprion's forecast alone would have had 118 MW. At 12:00 the tile would have shown +1.19 GW above day-ahead; the real figure was +1.03 GW.
+- The sample is three autumn weeks. When direct marketers curtail solar at negative prices while the plants on fixed feed-in tariffs keep running, the ratio to the netztransparenz extrapolation shifts. That happens mostly in summer and is not checked here.
+- The table is in-sample: the decay time (8 h out of 2/4/8 h) and the method per quantity (cross-check yes for wind and solar, no for load; netztransparenz yes for solar, no for wind) were chosen on this sample. Expect somewhat larger errors on new data.
 
-Tests: 29 neue in `tests/test_v59.py` (Schätzer, Sicherungen, beide Panels gegen ein nachgebautes ENTSO-E, Rückfall bei Fehlern).
+Tests: 29 new in `tests/test_v59.py` (estimator, safeguards, both panels against a mocked ENTSO-E, fallback on errors).
 
-## 5.8.11 · „keine Meldungen“ statt „keine Daten“
+## 5.8.11 · "No notices" instead of "no data"
 
-Antwortet ENTSO-E für eine Meldungsart mit „No matching data“, gibt es im Zeitraum schlicht keine solchen Meldungen (Belgien am 01.12.: keine Anlagenmeldungen, nur Blockmeldungen). Das zählte schon immer als vollständig, stand aber als gelber Chip „keine Daten“ da. Jetzt: ✓ „keine Meldungen“, kein Chip.
+When ENTSO-E answers "No matching data" for a notice type, there simply are no such notices in the period (Belgium on 1 Dec: no unit notices, only generation unit notices). That always counted as complete, but showed up as a yellow "no data" chip. Now: ✓ "no notices", no chip.
 
-## 5.8.10 · Kraftwerke gegen ENTSO-E nachgerechnet
+## 5.8.10 · Power plants recomputed against ENTSO-E
 
-Geprüft am 01.12.2026 mit einem eigenen Skript direkt gegen die ENTSO-E-API (eigene Abfrage, eigenes XML-Parsing), für den 30.11. und den 01.12.:
+Checked on 1 Dec 2026 with a separate script directly against the ENTSO-E API (own request, own XML parsing), for 30 Nov and 1 Dec:
 
-- **EE, Last, Residuallast, alle 11 Grenzen** (physisch, DA-Fahrplan, Gesamtfahrplan und die drei Summen) und **nicht verfügbare Leistung** in DE-LU, FR, NL und BE: in jeder Viertelstunde gleich, 0 Abweichungen. Der 25-Stunden-Tag 25.10. ebenso.
-- **Meldungstabelle:** jede Zeile 1:1 in der neuesten Revision der Rohmeldung gefunden (Einheit, Nennleistung, verfügbare Leistung, Zeitraum, Revision).
+- **Renewables, load, residual load, all 11 borders** (physical, DA schedule, total schedule and the three sums) and **unavailable capacity** in DE-LU, FR, NL and BE: identical in every quarter hour, 0 deviations. The 25-hour day of 25 Oct as well.
+- **Notice table:** every row found 1:1 in the latest revision of the raw notice (unit, nominal capacity, available capacity, period, revision).
 
-Ein Fehler kam dabei heraus: Meldet ein Betreiber mehr verfügbare Leistung als die Nennleistung (COO 1 T am 30.11.: 173 MW verfügbar bei 158 MW nominal, vermutlich eine veraltete Nennleistung), galt das als „Leistung unbekannt“. Belgien stand deshalb den ganzen Tag auf „⚠ unvollständig“, die Kopfzeile meldete „Kraftwerke unvollständig“, und Summe und Δ15/30/60 min fehlten. Die Werte selbst waren richtig. Jetzt zählt verfügbar ≥ nominal als 0 MW nicht verfügbar; „unbekannt“ bleibt nur, wo die Nennleistung fehlt.
+One bug came out of it: if an operator reports more available capacity than nominal (COO 1 T on 30 Nov: 173 MW available with 158 MW nominal, probably an outdated nominal value), that counted as "capacity unknown". Belgium therefore showed "⚠ incomplete" all day, the header said "Power plants incomplete", and the sum and Δ15/30/60 min were missing. The values themselves were correct. Now available ≥ nominal counts as 0 MW unavailable; "unknown" only remains where the nominal capacity is missing.
 
-## 5.8.9 · Vergangene Tage sagen nicht „jetzt“
+## 5.8.9 · Past days don't say "now"
 
-- Ist ein anderer Tag als heute gewählt, heißen die Kacheln „zuletzt“ statt „jetzt“, „ganzer Tag“ statt „seit 00:00“ und „reBAP am Tag“ statt „reBAP heute“.
-- **Tageswechsel:** Ein Tag, der gewählt wird, während noch ein Tag lädt, wird danach geladen (vorher wurde er still verworfen); Antworten für einen inzwischen abgewählten Tag werden ignoriert, und jedes Diagramm zeichnet auf dem Tag seiner Daten.
-- **ENTSO-E-Rückfallebene:** Werte von ENTSO-E heißen vor der Abrechnung „vorläufig“, nicht mehr „offiziell“.
+- If a day other than today is selected, the tiles say "latest" instead of "now", "whole day" instead of "since 00:00" and "reBAP on the day" instead of "reBAP today".
+- **Switching days:** a day selected while another day is still loading is loaded afterwards (before, it was silently dropped); answers for a day that is no longer selected are ignored, and every chart draws on the day its data belongs to.
+- **ENTSO-E fallback:** values from ENTSO-E are called "preliminary" before settlement, no longer "official".
 
-## 5.8.8 · Systembilanz und reBAP direkt von den Netzbetreibern
+## 5.8.8 · System balance and reBAP straight from the TSOs
 
-Geprüft am 01.12.2026: ENTSO-E veröffentlicht für Deutschland dieselben Zahlen wie netztransparenz.de, nur später. A86 × 4 entspricht dem NRV-Saldo mit umgekehrtem Vorzeichen (30.11.: alle 96 Viertelstunden, im Mittel 1 MW Abweichung), A85 dem AEP-Schätzer (höchstens 0,005 €/MWh). Den abgerechneten reBAP hat netztransparenz Wochen früher: Für den 10.11. stand bei ENTSO-E am 01.12. noch die Schätzung, im Mittel 15,5 €/MWh und bis zu 224 €/MWh neben dem abgerechneten Preis. Der Satz „vorläufig, bis der offizielle ENTSO-E-Wert vorliegt“ war damit falsch.
+Checked on 1 Dec 2026: ENTSO-E publishes the same numbers for Germany as netztransparenz.de, only later. A86 × 4 equals the NRV balance with the opposite sign (30 Nov: all 96 quarter hours, mean deviation 1 MW), A85 equals the AEP estimator (at most 0.005 €/MWh). netztransparenz has the settled reBAP weeks earlier: for 10 Nov, ENTSO-E still showed the estimate on 1 Dec, a mean 15.5 €/MWh and up to 224 €/MWh off the settled price. So the sentence "preliminary until the official ENTSO-E value is available" was wrong.
 
-- **Quelle:** Systembilanz (= −NRV-Saldo), reBAP und aFRR/mFRR kommen nur noch von netztransparenz.de, jede Minute mit 4 kleinen Abfragen; die 34 ENTSO-E-Abfragen pro Lauf entfallen. ENTSO-E (A86, A85, A24) bleibt Rückfallebene ohne netztransparenz-Zugang oder wenn dort der NRV-Saldo fehlt, dann höchstens alle 3 Minuten.
-- **Betrieblich → abgerechnet:** Für Tage ab zwei Tagen Alter lädt das Dashboard zusätzlich die qualitätsgesicherten Werte (NRV-Saldo, aFRR/mFRR, abgerechneter reBAP) und ersetzt damit die betrieblichen je Viertelstunde. Kacheln und Diagrammköpfe sagen „betrieblich“, „Schätzung“ oder „abgerechnet“.
-- **Ganzer Liefertag:** Alle Diagramme zeigen 00:00–24:00. Kurz nach Mitternacht werden zwei Viertelstunden nicht mehr über die ganze Breite gezogen, und übereinanderliegende Panels haben dieselbe Zeitachse.
-- **y-Achse:** keine festen ganzen Zahlen mehr; ein schmaler Bereich (reBAP 188–190 €/MWh) zeigt 188,5 statt zweimal 189.
-- **Texte:** Last-Panel „Netzlast“ statt „Stromverbrauch“; Kraftwerke „Nichtverfügbarkeitsmeldungen an ENTSO-E, für DE-LU, Frankreich, Niederlande und Belgien“ statt „Marktmeldungen (REMIT), Deutschland und Nachbarn“.
-- **netztransparenz:** einmaliger Neuversuch bei Serverfehlern (5xx); fällt der betriebliche Abruf aus, reichen die qualitätsgesicherten Werte allein.
+- **Source:** system balance (= −NRV balance), reBAP and aFRR/mFRR now come only from netztransparenz.de, every minute with 4 small requests; the 34 ENTSO-E requests per run are gone. ENTSO-E (A86, A85, A24) stays as the fallback without netztransparenz access or when the NRV balance is missing there, then at most every 3 minutes.
+- **Operational → settled:** for days at least two days old, the dashboard also loads the quality-assured values (NRV balance, aFRR/mFRR, settled reBAP) and replaces the operational ones quarter hour by quarter hour. Tiles and chart headers say "operational", "estimate" or "settled".
+- **Whole delivery day:** all charts show 00:00–24:00. Shortly after midnight two quarter hours are no longer stretched across the full width, and stacked panels share the same time axis.
+- **y-axis:** no more forced whole numbers; a narrow range (reBAP 188–190 €/MWh) shows 188.5 instead of 189 twice.
+- **Wording:** load panel "grid load" instead of "power consumption"; power plants "unavailability notices on ENTSO-E, for DE-LU, France, the Netherlands and Belgium" instead of "market notices (REMIT), Germany and neighbours".
+- **netztransparenz:** one retry on server errors (5xx); if the operational request fails, the quality-assured values alone are enough.
 
-## 5.8.7 · Drei Aktualisierungs-Spuren statt einer Schlange
+## 5.8.7 · Three refresh lanes instead of one queue
 
-Gemessen am 30.11.2026 abends: Ein kompletter Durchlauf aller Panels dauerte 4–6 Minuten, fast nur Warten auf ENTSO-E (Systembilanz 70–100 s, Grenzflüsse 86–108 s, EE bis 108 s), aber unter 1 s Rechenzeit. Weil alles nacheinander lief, kam die Systembilanz statt alle 3 nur alle 5,4 Minuten, und die fünf kleinen netztransparenz-Abfragen (NRV-Saldo, aFRR/mFRR, AEP-Schätzer) warteten jedes Mal auf 34 ENTSO-E-Abfragen.
+Measured on the evening of 30 Nov 2026: a full pass over all panels took 4–6 minutes, almost all of it waiting on ENTSO-E (system balance 70–100 s, cross-border 86–108 s, renewables up to 108 s), but under 1 s of compute. Because everything ran in sequence, the system balance came every 5.4 minutes instead of every 3, and the five small netztransparenz requests (NRV balance, aFRR/mFRR, AEP estimator) waited each time for 34 ENTSO-E requests.
 
-- **Drei Spuren, je ein Thread:** netztransparenz allein (jede Minute), EE und Last (jede Minute seit v5.9.1, 3 ENTSO-E-Abfragen parallel), die großen ENTSO-E-Abrufe (Systembilanz-Dokumente alle 3 Minuten, Grenzflüsse alle 2 seit v5.9.2, Kraftwerke alle 10 seit v5.9.1). Eine langsame ENTSO-E-Antwort hält keine andere Spur mehr auf.
-- **Systembilanz in zwei Teilen:** Der ENTSO-E-Teil und der netztransparenz-Teil werden getrennt abgerufen und gespeichert; das Panel entsteht aus dem jeweils neuesten Stand beider. Der Minuten-Abruf baut es nur neu, wenn netztransparenz neue Werte hat. Kein Teil kann den anderen auf einen älteren Stand zurücksetzen.
-- **Ergebnis (lokal, 30.11. 22:56–23:06):** netztransparenz alle 63 s, EE und Last alle ~2 min, Systembilanz-Dokumente alle 3–3,5 min; neue NRV-Werte standen spätestens gut eine Minute nach ihrer Veröffentlichung im Panel. Rechenzeit ~4 s in knapp 10 min (inkl. Start), Speicher ~125 MB.
-- **Last:** ENTSO-E rund 30 Abfragen pro Minute (Limit im Desk 300, ENTSO-E sperrt ab 400), netztransparenz 5 pro Minute (erlaubt sind 2 pro Sekunde und IP).
-- **Variablen:** `REFRESH_BALANCING_NTP_SECONDS` (60, neu), `REFRESH_RENEWABLES_SECONDS` / `REFRESH_LOAD_SECONDS` (120, vorher 300), `REFRESH_BALANCING_SECONDS` (180), `REFRESH_BORDERS_SECONDS` (300), `REFRESH_OUTAGES_SECONDS` (900). `/health` zeigt die Spuren unter `refresh_lanes`.
+- **Three lanes, one thread each:** netztransparenz alone (every minute), renewables and load (every minute since v5.9.1, 3 ENTSO-E requests in parallel), the big ENTSO-E fetches (system balance documents every 3 minutes, cross-border every 2 since v5.9.2, power plants every 10 since v5.9.1). A slow ENTSO-E answer no longer holds up another lane.
+- **System balance in two parts:** the ENTSO-E part and the netztransparenz part are fetched and stored separately; the panel is built from the latest state of both. The minute fetch only rebuilds it when netztransparenz has new values. Neither part can reset the other to an older state.
+- **Result (local, 30 Nov 22:56–23:06):** netztransparenz every 63 s, renewables and load every ~2 min, system balance documents every 3–3.5 min; new NRV values were in the panel at most a good minute after publication. Compute ~4 s in just under 10 min (including startup), memory ~125 MB.
+- **Load on the sources:** ENTSO-E about 30 requests per minute (desk limit 300, ENTSO-E blocks from 400), netztransparenz 5 per minute (2 per second and IP are allowed).
+- **Variables:** `REFRESH_BALANCING_NTP_SECONDS` (60, new), `REFRESH_RENEWABLES_SECONDS` / `REFRESH_LOAD_SECONDS` (120, previously 300), `REFRESH_BALANCING_SECONDS` (180), `REFRESH_BORDERS_SECONDS` (300), `REFRESH_OUTAGES_SECONDS` (900). `/health` shows the lanes under `refresh_lanes`.
 
-## 5.8.6 · Kraftwerksverfügbarkeit nutzt die ganze Breite
+## 5.8.6 · Power plant availability uses the full width
 
-- Die Zeitachse ist fest auf den Tag gesetzt. Vorher verlängerte Plotly sie, bis die Zonen-Schilder ins Diagramm passten; auf dem Handy reichte sie bis in den nächsten Vormittag und der Tag belegte nur zwei Drittel der Breite. Die Schilder stehen jetzt im rechten Rand.
+- The time axis is fixed to the day. Before, Plotly extended it until the zone labels fit into the chart; on a phone it reached into the next morning and the day took only two thirds of the width. The labels now sit in the right margin.
 
-## 5.8.5 · Eigene Hover-Box
+## 5.8.5 · Own hover box
 
-- **Box:** Die Hover-Box zeichnet das Dashboard jetzt selbst statt Plotly. Jede Zeile hat dasselbe Linien- oder Balkensymbol wie die Legende, mit Farbe und Strichart (Ist durchgezogen, Day-Ahead gestrichelt); die Werte stehen rechtsbündig. Vorher waren die Symbole dünne Schriftzeichen, auf manchen Systemen kaum farbig.
-- **Gekoppelter Hover:** Beim Wechsel in die nächste Viertelstunde verschwand die Box im Partner-Diagramm kurz und kam erst bei der nächsten Mausbewegung zurück. Plotly meldete beim Wechsel ein „Unhover“; das gibt es jetzt nicht mehr.
+- **Box:** the dashboard now draws the hover box itself instead of Plotly. Every row has the same line or bar symbol as the legend, with colour and dash style (actual solid, day-ahead dashed); values are right-aligned. Before, the symbols were thin text characters, on some systems barely coloured.
+- **Linked hover:** when moving into the next quarter hour, the box in the partner chart briefly disappeared and only came back on the next mouse move. Plotly sent an "unhover" on the switch; that no longer happens.
 
-## 5.8.4 · Viertelstunde als Zeitraum, gekoppelter Hover, Werte am Handy
+## 5.8.4 · Quarter hour as a time range, linked hover, values on the phone
 
-- **Zeitraum statt Zeitpunkt:** Der Tooltip nennt die Lieferviertelstunde, z. B. „30.11., 13:00–13:15 MEZ“, wie ENTSO-E und EPEX.
-- **Markierung:** Die Viertelstunde unter der Maus ist als schmales Band hinterlegt, statt mit einer gestrichelten Linie markiert.
-- **Gekoppelt:** Diagramme eines Panels zeigen dieselbe Viertelstunde: Residuallast und Abweichung, Last und Abweichung, Systembilanz, reBAP und Regelenergie. Hat ein Diagramm dort keinen Wert, bleibt es leer.
-- **Handy (Touchscreen):** Keine schwebende Box mehr. Tippen oder seitlich wischen zeigt Zeitraum und Werte im Kopf des Diagramms an den Legendeneinträgen; senkrecht wischen scrollt die Seite. Die Plätze für die Werte sind immer reserviert, das Diagramm verrutscht nicht. Tippen außerhalb blendet die Werte aus. Zoomen per Ziehen gibt es am Handy dafür nicht mehr.
+- **Range instead of point in time:** the tooltip names the delivery quarter hour, e.g. "30 Nov, 13:00–13:15 CET", like ENTSO-E and EPEX.
+- **Highlight:** the quarter hour under the mouse is shaded as a narrow band instead of marked with a dashed line.
+- **Linked:** charts in one panel show the same quarter hour: residual load and deviation, load and deviation, system balance, reBAP and balancing energy. If a chart has no value there, it stays empty.
+- **Phone (touchscreen):** no more floating box. Tapping or swiping sideways shows the range and values in the chart header next to the legend entries; swiping vertically scrolls the page. The slots for the values are always reserved, so the chart does not jump. Tapping outside hides the values. In exchange, drag-to-zoom is gone on phones.
 
-## 5.8.3 · Hover-Linie am Anfang der Viertelstunde
+## 5.8.3 · Hover line at the start of the quarter hour
 
-- **Hover:** Linie und Box stehen wieder am Anfang der Viertelstunde, nicht in ihrer Mitte. Der Tooltip zeigt weiter die Viertelstunde unter der Maus, auf der ganzen Stufe.
-- **Keine Werte, kein Tooltip:** In Lücken und rechts vom letzten Wert erscheint kein Tooltip mehr; vorher sprang er auf den nächstgelegenen Wert, etwa den letzten Balken.
+- **Hover:** line and box sit at the start of the quarter hour again, not in its middle. The tooltip still shows the quarter hour under the mouse, across the whole step.
+- **No values, no tooltip:** in gaps and right of the last value no tooltip appears anymore; before, it jumped to the nearest value, such as the last bar.
 
-## 5.8.2 · Jede Viertelstunde steht auf ihrem Platz
+## 5.8.2 · Every quarter hour in its place
 
-- **Balken:** Die Abweichungsbalken füllen ihre Viertelstunde (t bis t+15), bündig mit den Treppenlinien darüber. Vorher stellte Plotly „über“ und „unter Prognose“ nebeneinander: Der Balken „über Prognose“ für 14:00 stand auf 13:53–14:00, also im Feld von 13:45.
-- **Tooltip:** Er zeigt immer die Viertelstunde unter der Maus, auch auf der rechten Hälfte einer Stufe; vorher sprang er dort schon auf die nächste. Die Hover-Linie stand dafür in der Mitte der Viertelstunde (in 5.8.3 wieder am Anfang).
-- **Achse:** Die letzte Viertelstunde ist ganz zu sehen, nicht mehr nur zur Hälfte.
-- **Kraftwerksverfügbarkeit:** Die Zonen-Schilder stehen hinter dem Ende der Linie, nicht mehr darauf.
+- **Bars:** the deviation bars fill their quarter hour (t to t+15), flush with the step lines above. Before, Plotly placed "above forecast" and "below forecast" side by side: the "above forecast" bar for 14:00 sat on 13:53–14:00, i.e. in the 13:45 slot.
+- **Tooltip:** it always shows the quarter hour under the mouse, also on the right half of a step; before, it already jumped to the next one there. In return the hover line sat in the middle of the quarter hour (back at the start in 5.8.3).
+- **Axis:** the last quarter hour is fully visible, no longer just half of it.
+- **Power plant availability:** the zone labels sit after the end of the line, no longer on it.
 
-## 5.8.1 · Tooltips zeigen nur Werte der Viertelstunde
+## 5.8.1 · Tooltips show only the quarter hour's values
 
-- **Fehler:** Der gemeinsame Tooltip der Liniendiagramme nahm für jede Linie den nächstgelegenen Punkt im Umkreis von 20 Pixeln. Endete das Ist um 14:00, stand sein 14:00-Wert auch bei 14:15, 14:30 und 14:45 im Tooltip, auf dem Handy noch länger. Dasselbe galt für Lücken mitten in einer Reihe. Die Daten selbst waren korrekt.
-- **Jetzt:** Der Tooltip wird je Viertelstunde aus genau deren Werten gebaut; fehlt ein Wert, fehlt die Zeile. Betrifft alle Liniendiagramme.
-- **Zeichnung:** Jede Treppenlinie zeichnet auch die Stufe ihrer letzten Viertelstunde und bricht bei fehlenden Viertelstunden ab, statt den letzten Wert weiterzuziehen.
+- **Bug:** the shared tooltip of the line charts took, for every line, the nearest point within 20 pixels. If the actuals ended at 14:00, their 14:00 value also showed in the tooltip at 14:15, 14:30 and 14:45, on phones even longer. Same for gaps in the middle of a series. The data itself was correct.
+- **Now:** the tooltip is built per quarter hour from exactly its values; if a value is missing, the row is missing. Applies to all line charts.
+- **Drawing:** every step line also draws the step of its last quarter hour and breaks at missing quarter hours instead of carrying the last value forward.
 
 ## 5.8.0
 
-- **Deutsch / Englisch.** Umschalter „EN“/„DE“ im Kopf: am Desktop rechts neben dem Design-Knopf, auf dem Handy in der Titelzeile (die Bedienzeile behält Platz für das Datum). Ohne gespeicherte Wahl entscheidet die Browsersprache (Deutsch → de, sonst en). Die Wahl wird im Browser gespeichert und vor dem ersten Zeichnen gesetzt – kein Aufblitzen der anderen Sprache.
-- **Wie:** Statischer Text steht in beiden Sprachen in der Seite (`data-lang`, CSS zeigt eine), Attribute und Auswahllisten über `data-en-*`, erzeugter Text aus einem Wörterbuch (`TXT`, je Schlüssel Deutsch und Englisch). Zahlen, Datum und Uhrzeit folgen der Sprache (1.000,5 / 1,000.5; MESZ / CEST), auch in den Diagrammen.
-- **Kleine Handys:** Datum bleibt bis 320 px Breite vollständig lesbar; ein Tipp aufs Datum öffnet den Kalender.
+- **German / English.** "EN"/"DE" switch in the header: on desktop to the right of the theme button, on phones in the title row (the control row keeps room for the date). Without a saved choice the browser language decides (German → de, otherwise en). The choice is stored in the browser and applied before the first paint – no flash of the other language.
+- **How:** static text sits in the page in both languages (`data-lang`, CSS shows one), attributes and select lists via `data-en-*`, generated text from a dictionary (`TXT`, German and English per key). Numbers, date and time follow the language (1.000,5 / 1,000.5; MESZ / CEST), in the charts too.
+- **Small phones:** the date stays fully readable down to 320 px width; tapping the date opens the calendar.
 
 ## 5.7.1
 
-- **reBAP so aktuell wie netztransparenz.** ENTSO-E A85 ist 1:1 der AEP-Schätzer der Netzbetreiber (live geprüft 27./28.09.2026: 171 Viertelstunden, max. 0,005 €/MWh Rundung), kam am 28.09. abends aber über eine Stunde später. Viertelstunden nach dem letzten A85-Wert kommen jetzt direkt vom AEP-Schätzer auf netztransparenz.de (`NrvSaldo/AepSchaetzer/Betrieblich`). Kennzahlen `price_source` und `price_ntp_points` zeigen, woher der jüngste Wert stammt.
-- **Methodik mit Zahlen:** Vorläufige Systembilanz gegen offiziellen A86-Wert, 26.–28.09.2026: 262 von 267 Viertelstunden ≤ 10 MW Abweichung (meist 0), fünf Ausreißer (Amprion) um 100–170 MW.
+- **reBAP as current as netztransparenz.** ENTSO-E A85 is 1:1 the TSOs' AEP estimator (checked live on 27/28 Sep 2026: 171 quarter hours, max. 0.005 €/MWh rounding), but on the evening of 28 Sep it arrived more than an hour later. Quarter hours after the last A85 value now come straight from the AEP estimator on netztransparenz.de (`NrvSaldo/AepSchaetzer/Betrieblich`). The metrics `price_source` and `price_ntp_points` show where the latest value came from.
+- **Methodology with numbers:** preliminary system balance against the official A86 value, 26–28 Sep 2026: 262 of 267 quarter hours within 10 MW (mostly 0), five outliers (Amprion) of 100–170 MW.
 
 ## 5.7.0
 
-- **Ein Stil für alle Panels.** Jedes Diagramm hat einen eigenen Kopf mit Titel, Einheit und Farbschlüssel (echte Linienmuster als SVG). Die Schlüssel sind Schalter: ein Klick blendet die Reihe aus und wieder ein (z. B. FR im Kraftwerks-Diagramm). Keine Plotly-Legenden mehr, die auf dem Handy über den Daten liegen – die Köpfe umbrechen wie Text.
-- **Beschreibungen in einem Satz, ohne Codes.** A75, A09/A05, A80/A77 & Co. stehen je Panel eingeklappt unter „Quellen & Methodik“. Status-Chips nur bei Problemen, vollständiger Status in der Methodik. Deutsche Bezeichnungen (Brennstoffe, Datenstatus, Day-Ahead statt DA in Diagrammen).
-- **Teilgraphen als eigene Diagramme mit gemeinsamer Zeitachse.** Ziehen zoomt die Zeit (nur x), die Diagramme eines Panels zoomen gemeinsam, Doppelklick setzt zurück. Der Zoom bleibt bei Aktualisierungen erhalten.
-- **Regelenergie wieder mit NRV-Saldo:** NRV-Saldo (gesamter Regelbedarf, gepunktet), aFRR und mFRR in einem Diagramm, alle mit dem deutschen Vorzeichen + = hochregeln. mFRR wird immer gezeigt, auch wenn sie null ist.
+- **One style for all panels.** Every chart has its own header with title, unit and colour key (real line patterns as SVG). The keys are toggles: one click hides the series and shows it again (e.g. FR in the power plant chart). No more Plotly legends lying over the data on phones – the headers wrap like text.
+- **Descriptions in one sentence, without codes.** A75, A09/A05, A80/A77 and the like sit collapsed per panel under "Sources & methodology". Status chips only for problems, the full status in the methodology. German terms (fuels, data status, "Day-Ahead" instead of DA in charts).
+- **Subplots as separate charts with a shared time axis.** Dragging zooms the time (x only), the charts of a panel zoom together, double-click resets. The zoom survives refreshes.
+- **Balancing energy with the NRV balance again:** NRV balance (total balancing need, dotted), aFRR and mFRR in one chart, all with the German sign convention + = upward regulation. mFRR is always shown, even when it is zero.
 
 ## 5.6.0
 
-- **Systembilanz neu aufgeräumt.** Eine Größe, ein Vorzeichen, eine Einheit: Die Balken zeigen die Systembilanz in MW (A86-MWh × 4, + = lang). Die separate NRV-Linie entfällt – sie war dieselbe Größe mit umgekehrtem Vorzeichen. Stattdessen nehmen die Balken je Viertelstunde die frischeste Quelle: offiziell A86, sonst RZ-Saldo je Regelzone, sonst NRV-Saldo (live geprüft: NRV = Summe der RZ-Saldi, max. 3 MW Abweichung). Vorläufige Viertelstunden liegen in einem dezenten „vorläufig“-Band.
-- **Keine Legende, keine Codes im Fließtext.** Jeder Teilgraph beschriftet sich selbst (Titel, Einheit, Farbschlüssel). Die Beschreibung ist ein Satz; Quellen, Verzüge und Sonderfälle stehen eingeklappt unter „Quellen & Methodik“. Status-Chips erscheinen nur noch bei Problemen.
-- **Kacheln:** Systembilanz jetzt, reBAP jetzt, reBAP heute (Ø/Max/Min), Regelenergie jetzt (aFRR/mFRR). mFRR wird nur gezeichnet, wenn sie am Tag abgerufen wurde.
+- **System balance tidied up.** One quantity, one sign, one unit: the bars show the system balance in MW (A86 MWh × 4, + = long). The separate NRV line is gone – it was the same quantity with the opposite sign. Instead, the bars take the freshest source per quarter hour: official A86, otherwise the control area balance per control area, otherwise the NRV balance (checked live: NRV = sum of the control area balances, max. 3 MW deviation). Preliminary quarter hours sit in a subtle "preliminary" band.
+- **No legend, no codes in the text.** Every subplot labels itself (title, unit, colour key). The description is one sentence; sources, delays and special cases sit collapsed under "Sources & methodology". Status chips only appear for problems.
+- **Tiles:** system balance now, reBAP now, reBAP today (avg/max/min), balancing energy now (aFRR/mFRR). mFRR is only drawn if it was activated that day.
 
 ## 5.5.0
 
-- **Kompakter Kopf:** „Aktualisieren“ ist jetzt ein ↻-Symbol (lädt die Seite neu; der Server holt die Daten ohnehin selbst im Hintergrund), „Auto“ heißt „Live“. Die Statuszeile zeigt nur „Stand hh:mm“ und ggf. die betroffenen Panels mit Klarnamen; Countdown und Details stehen im Tooltip. Auf dem Handy bleiben Datum, Heute, Live, ↻ und Design-Knopf in einer Zeile.
-- **Kraftwerksverfügbarkeit in einem Diagramm:** DE-LU, FR, NL und BE als vier Linien in fester Farbreihenfolge (wie die Tabelle darüber), Namen direkt am Linienende, Tooltip mit allen Zonen in MW. Der Zonen-Umschalter entfällt.
-- **Diagramme auf dem Handy:** Die Legende liegt über der Grafik statt auf den Daten, die Karte wächst um die Legendenhöhe. Zeitachse ohne gedrehte/abgeschnittene Beschriftung. Beim Drehen des Handys wird neu gezeichnet.
+- **Compact header:** "Refresh" is now a ↻ icon (reloads the page; the server fetches the data in the background anyway), "Auto" is called "Live". The status line only shows "as of hh:mm" and, if needed, the affected panels by name; countdown and details are in the tooltip. On phones, date, today, live, ↻ and the theme button stay in one row.
+- **Power plant availability in one chart:** DE-LU, FR, NL and BE as four lines in a fixed colour order (like the table above), names right at the end of each line, tooltip with all zones in MW. The zone switcher is gone.
+- **Charts on phones:** the legend sits above the chart instead of on the data, and the card grows by the legend's height. Time axis without rotated or clipped labels. Rotating the phone redraws.
 
 ## 5.4.1
 
-- Vorläufige Balken ohne Schraffur und ohne zusätzliche Balken-Spuren: blasse Füllung mit Rand in derselben Farbe, die regulären Balken behalten Breite und Position.
-- Tooltips aller MW-Linien mit Einheit („37.242 MW“ statt „37.242“).
-- Kraftwerks-Diagramm: „Nicht verfügbare Leistung DE-LU“ statt „DE-LU nicht verfügbar“ (las sich wie „keine Daten“).
+- Preliminary bars without hatching and without extra bar traces: pale fill with a border in the same colour; the regular bars keep their width and position.
+- Tooltips of all MW lines with a unit ("37,242 MW" instead of "37,242").
+- Power plant chart: "Unavailable capacity DE-LU" instead of "DE-LU unavailable" (read like "no data").
 
 ## 5.4.0
 
-- **Vorläufige Systembilanz aus netztransparenz.** Die A86-Summe wartet auf den langsamsten Netzbetreiber (meist TenneT, Median 33 min). Die Netzbetreiber veröffentlichen denselben Wert als RZ-Saldo bei netztransparenz früher (TenneT Median 16 min). Live geprüft: A86 = −RZ-Saldo ÷ 4, exakt für 50Hertz, TenneT, TransnetBW, r = −0,989 für Amprion; Stichprobe 25.09. 21:00: vorläufig 67,35 MWh, später A86 67,24 MWh. Die fehlenden Regelzonen der letzten Viertelstunden werden daraus ergänzt und als blasse Balken mit Rand („vorläufig“) gezeigt – gleiche Breite und Position wie die übrigen Balken; sobald A86 vollständig ist, ersetzt es die Werte. Der Stundenschnitt schließt sie ein (mit * markiert). Die A86-Kennzahl selbst bleibt reines ENTSO-E.
-- **Abschalten ohne Code:** In Render unter Environment `NTP_IMBALANCE_NOWCAST=0` setzen – danach zeigen die Balken nur offizielle A86-Werte (ab v5.6 ohne NRV-Linie; die Kachel „Systembilanz jetzt“ nutzt den NRV-Saldo weiterhin).
+- **Preliminary system balance from netztransparenz.** The A86 total waits for the slowest TSO (usually TenneT, median 33 min). The TSOs publish the same value earlier as the control area balance on netztransparenz (TenneT median 16 min). Checked live: A86 = −control area balance ÷ 4, exact for 50Hertz, TenneT, TransnetBW, r = −0.989 for Amprion; sample 25 Sep 21:00: preliminary 67.35 MWh, later A86 67.24 MWh. The missing control areas of the latest quarter hours are filled in from it and shown as pale bars with a border ("preliminary") – same width and position as the other bars; once A86 is complete, it replaces the values. The hourly average includes them (marked with *). The A86 metric itself stays pure ENTSO-E.
+- **Switch off without code:** set `NTP_IMBALANCE_NOWCAST=0` in Render under Environment – the bars then show only official A86 values (from v5.6 without the NRV line; the "system balance now" tile still uses the NRV balance).
 
 ## 5.3.0
 
-- Hell/Dunkel-Umschalter oben rechts. Ohne Klick folgt die Seite dem Betriebssystem; eine Wahl wird im Browser gespeichert und vor dem ersten Zeichnen angewendet (kein Aufblitzen). Diagramme wechseln die Farben mit.
+- Light/dark switch at the top right. Without a click the page follows the operating system; a choice is stored in the browser and applied before the first paint (no flash). Charts switch colours along with it.
 
 ## 5.2.1
 
-- Browser-Icon (SVG, PNG 32 px, Apple-Touch 180 px, `/favicon.ico`) und Copyright-Zeile im Footer.
+- Browser icon (SVG, PNG 32 px, Apple touch 180 px, `/favicon.ico`) and copyright line in the footer.
 
-## 5.2.0 · Datenaktualität
+## 5.2.0 · Data freshness
 
-Gemessen am 25.09.2026 gegen 18:25: Die Quellen erscheinen mit sehr unterschiedlichem Verzug nach Ende der Viertelstunde – netztransparenz NRV-Saldo/aFRR ~10 min, A86 je ÜNB 10–40 min (die Deutschland-Summe wartet auf den langsamsten, meist TenneT), reBAP ~25 min, EE-Ist und physische Flüsse ~40 min, Last-Ist ~55 min. v5.1 lud dazu bei jedem abgelaufenen Cache den ganzen Tag neu (114 Abfragen, 20–60 s Wartezeit für den ersten Besucher) und legte bis zu 10 min Cache auf den Verzug.
+Measured on 25 Sep 2026 around 18:25: the sources appear with very different delays after the quarter hour ends – netztransparenz NRV balance/aFRR ~10 min, A86 per TSO 10–40 min (the German total waits for the slowest, usually TenneT), reBAP ~25 min, renewables actuals and physical flows ~40 min, load actuals ~55 min. On top of that, v5.1 reloaded the whole day whenever a cache expired (114 requests, 20–60 s wait for the first visitor) and added up to 10 min of cache to the delay.
 
-- **Hintergrund-Aktualisierung.** Ein Server-Thread hält den laufenden Tag warm: Systembilanz/reBAP/netztransparenz alle 3 min, EE, Last und Grenzen alle 5 min, Kraftwerke alle 15 min – strikt nacheinander, damit 0,1 CPU (Render Free) nicht blockiert. Besucher bekommen immer sofort den letzten Stand (Antwortzeit ~10–20 ms statt 20–60 s). Status unter `/health` (`refreshed`, `refresh_errors`).
-- **Keine Verschlechterung durch Störungen.** Liefert ein Abruf ein schlechteres Ergebnis als vorher (z. B. „vollständig“ → „teilweise“ wegen eines ENTSO-E-Aussetzers), bleibt der vorherige Stand bis zu 30 min stehen – mit seinem echten Alter.
-- **„System jetzt“ aus der frischesten Quelle.** A86 × 4 und −NRV-Saldo sind dieselbe Größe (live r = −0,993 bis −0,999). Die Kachel nimmt die jeweils neuere; das ist meist der NRV-Saldo, 15–30 min vor der A86-Summe. A86 steht als Bestätigung daneben.
-- **Datenalter pro Kachel** („MTU 17:30 · 40 min alt“, läuft live mit). Oben steht jetzt „Server-Stand“ statt der Uhrzeit des Browser-Abrufs.
-- **Browser lädt nur Geändertes.** Die Seite fragt alle 30 s `/api/freshness` (nur Cache, keine Upstream-Abfrage) und lädt ausschließlich Panels, die der Server neu gebaut hat.
-- **Systembilanz-Panel parallel:** aFRR, mFRR, A85, A86 und netztransparenz gleichzeitig statt nacheinander (gemessen 65 s → 16 s beim Kaltstart).
-- **gzip + Browser-Cache:** JSON-Panels ~10× kleiner, Plotly 4,8 MB → 1,5 MB und mit `?v=` einen Tag im Browser-Cache.
-- **Betrieb auf Render Free:** Ein Uptime-Monitor sollte `/health` alle 5–10 min abrufen, sonst schläft der Dienst nach 15 min ein und der Hintergrund-Thread mit ihm. Ein Dienst rund um die Uhr braucht 720–744 der 750 Free-Stunden pro Workspace.
+- **Background refresh.** A server thread keeps the current day warm: system balance/reBAP/netztransparenz every 3 min, renewables, load and borders every 5 min, power plants every 15 min – strictly one after another, so as not to block 0.1 CPU (Render free). Visitors always get the latest state immediately (response time ~10–20 ms instead of 20–60 s). Status under `/health` (`refreshed`, `refresh_errors`).
+- **Glitches don't make things worse.** If a fetch returns a worse result than before (e.g. "complete" → "partial" because of an ENTSO-E hiccup), the previous state stays for up to 30 min – with its real age.
+- **"System now" from the freshest source.** A86 × 4 and −NRV balance are the same quantity (live r = −0.993 to −0.999). The tile takes whichever is newer; that is usually the NRV balance, 15–30 min ahead of the A86 total. A86 sits next to it as confirmation.
+- **Data age per tile** ("MTU 17:30 · 40 min old", updates live). The top now shows "server state" instead of the time of the browser's request.
+- **The browser only loads what changed.** The page asks `/api/freshness` every 30 s (cache only, no upstream request) and loads only panels the server has rebuilt.
+- **System balance panel in parallel:** aFRR, mFRR, A85, A86 and netztransparenz at the same time instead of one after another (measured 65 s → 16 s on a cold start).
+- **gzip + browser cache:** JSON panels ~10× smaller, Plotly 4.8 MB → 1.5 MB and one day in the browser cache with `?v=`.
+- **Running on Render free:** an uptime monitor should call `/health` every 5–10 min, otherwise the service falls asleep after 15 min and the background thread with it. A service running around the clock needs 720–744 of the 750 free hours per workspace.
 
-Neue optionale Variablen: `BACKGROUND_REFRESH` (Standard `1`), `REFRESH_BALANCING_SECONDS` (180), `REFRESH_RENEWABLES_SECONDS` / `REFRESH_LOAD_SECONDS` / `REFRESH_BORDERS_SECONDS` (300), `REFRESH_OUTAGES_SECONDS` (900), `STALE_MAX_SECONDS` (1800).
+New optional variables: `BACKGROUND_REFRESH` (default `1`), `REFRESH_BALANCING_SECONDS` (180), `REFRESH_RENEWABLES_SECONDS` / `REFRESH_LOAD_SECONDS` / `REFRESH_BORDERS_SECONDS` (300), `REFRESH_OUTAGES_SECONDS` (900), `STALE_MAX_SECONDS` (1800).
 
 ## 5.1.0
 
-Fachliche Korrekturen nach Abgleich mit den ENTSO-E *Detailed Data Descriptions* v3r4, der netztransparenz.de-API-Dokumentation v1.14 und der reBAP-Modellbeschreibung:
+Domain fixes after checking against the ENTSO-E *Detailed Data Descriptions* v3r4, the netztransparenz.de API documentation v1.14 and the reBAP model description:
 
-- **Systembilanz (A86) streng nach TR 17.1.H.** Gezählt wird nur die Bilanz D (businessType A19). TR 17.1.H sieht einen zweiten Wert vor (MV − SV); eine weitere Zeitreihe im Dokument würde sonst still mitaddiert. `flowDirection` wird explizit gemappt: A01 = Überschuss (+, lang), A02 = Defizit (−, kurz), A03 = ausgeglichen (0). Unbekannte oder fehlende Codes werden verworfen und unter `sources.A86.ignored` gemeldet statt als positiv geraten. Werte in MW (MAW) werden in MWh umgerechnet.
-- **Revisionen mit Richtungswechsel.** Bisher war die Richtung Teil des Revisionsschlüssels. Kippte eine Revision eine MTU von lang auf kurz, blieben beide Werte stehen und wurden verrechnet. Jetzt ersetzt die neueste Revision die MTU komplett.
-- **reBAP als vorläufig gekennzeichnet.** Werte vom selben Tag sind operative Schätzungen; der Abrechnungspreis kommt später qualitätsgesichert. Die App liest `docStatus` (A01 vorläufig, A02 final, X01 geschätzt) und zeigt „vorläufig“, solange nicht final gemeldet ist.
-- **Grenzflüsse richtig benannt.** „Ungeplant“ heißt jetzt „Phys. − Fahrplan“. Handelsfahrpläne enthalten laut TR 12.1.F keinen Redispatch/Countertrading, keine Regelenergie, keine Nothilfe. Pro Grenze dominieren Ring-/Transitflüsse (an Core-Grenzen ist der Fahrplan eine rechnerische Zerlegung der Nettopositionen). In der Summe heben sich Ringflüsse auf; der Rest ist laut Live-Check (unten) eine Mischung aus Countertrading, Regelenergie und Veröffentlichungs-Inkonsistenzen – Kontext, kein Handelssignal.
-- **Ø 1 h neben der letzten MTU.** Die jüngsten Ist-Werte sind laut TR 16.1.B/C Hochrechnungen und werden mit Messwerten nachgezogen. EE-Abweichung, Residuallast-Überraschung und Systembilanz zeigen deshalb zusätzlich das Mittel der letzten vier MTUs.
-- **Zeitumstellung.** Die Diagramme plotten intern in UTC und beschriften in Europe/Berlin. Vorher lagen am Tag der Rückstellung (z. B. 25.10.2026) die beiden Stunden 02:00–03:00 übereinander.
-- **netztransparenz lokal:** Die Zugangsdaten wurden beim Import gelesen, bevor `.env` geladen war – lokal war netztransparenz deshalb immer „nicht konfiguriert“. Jetzt zur Laufzeit gelesen. Auf Render (echte Umgebungsvariablen) war das nicht betroffen.
-- **Verbindungs-Pool** auf 64 erhöht (vorher 10 bei bis zu ~50 parallelen Abfragen → verworfene Verbindungen und neue TLS-Handshakes).
-- **Nullwerte** werden in Balkendiagrammen keiner Seite mehr zugeordnet (vorher: 0 = „lang“ bzw. „über Prognose“).
-- **Betrieb:** Logging aller abgefangenen Upstream-Fehler (Token maskiert, ohne Tracebacks), längerer Cache für vergangene Tage (`ENTSOE_PAST_DAY_CACHE_SECONDS`, Standard 1 h), Container läuft als unprivilegierter User, GitHub-Actions-Tests, Render deployt nur nach grünen Tests (`autoDeployTrigger: checksPass`).
+- **System balance (A86) strictly per TR 17.1.H.** Only balance D (businessType A19) counts. TR 17.1.H provides for a second value (MV − SV); another time series in the document would otherwise be added in silently. `flowDirection` is mapped explicitly: A01 = surplus (+, long), A02 = deficit (−, short), A03 = balanced (0). Unknown or missing codes are dropped and reported under `sources.A86.ignored` instead of being guessed as positive. Values in MW (MAW) are converted to MWh.
+- **Revisions that flip direction.** Until now the direction was part of the revision key. If a revision flipped an MTU from long to short, both values stayed and were netted. Now the latest revision replaces the MTU completely.
+- **reBAP marked as preliminary.** Values from the same day are operational estimates; the settlement price comes later, quality-assured. The app reads `docStatus` (A01 preliminary, A02 final, X01 estimated) and shows "preliminary" until final is reported.
+- **Cross-border flows named correctly.** "Unplanned" is now "phys. − schedule". Per TR 12.1.F, commercial schedules contain no redispatch/countertrading, no balancing energy, no emergency assistance. Per border, loop and transit flows dominate (at Core borders the schedule is a computed split of the net positions). In the sum, loop flows cancel out; per the live check (below), what remains is a mix of countertrading, balancing energy and publication inconsistencies – context, not a trading signal.
+- **1 h average next to the latest MTU.** Per TR 16.1.B/C the latest actuals are extrapolations and get updated with metered values. Renewables deviation, residual load surprise and system balance therefore also show the mean of the last four MTUs.
+- **Daylight saving change.** The charts plot internally in UTC and label in Europe/Berlin. Before, on the day the clocks go back (e.g. 25 Oct 2026), the two 02:00–03:00 hours lay on top of each other.
+- **netztransparenz locally:** the credentials were read at import time, before `.env` was loaded – so locally netztransparenz was always "not configured". Now read at runtime. Render (real environment variables) was not affected.
+- **Connection pool** raised to 64 (before 10 with up to ~50 parallel requests → dropped connections and new TLS handshakes).
+- **Zero values** in bar charts are no longer assigned to either side (before: 0 = "long" or "above forecast").
+- **Operations:** logging of all caught upstream errors (token masked, no tracebacks), longer cache for past days (`ENTSOE_PAST_DAY_CACHE_SECONDS`, default 1 h), container runs as an unprivileged user, GitHub Actions tests, Render only deploys after green tests (`autoDeployTrigger: checksPass`).
 
-### Live-Validierung (23. und 24.09.2026, echte ENTSO-E- und netztransparenz-Daten)
+### Live validation (23 and 24 Sep 2026, real ENTSO-E and netztransparenz data)
 
-- `scripts/live_smoke.py`: 57 unabhängige XML-Vergleiche, 5.376 Punkte, alle ohne Abweichung.
-- A86 wird von allen vier Regelzonen als businessType **A19**, Richtung **A01/A02**, Einheit **MWH**, docStatus **A01** (vorläufig) veröffentlicht.
-- A86 (×4 → MW) gegen NRV-Saldo: **r = −0,993 / −0,999**, Maximum exakt bei Versatz 0, Residuum im Mittel 3–20 MW. Vorzeichen und Zeitachse stimmen.
-- ENTSO-E-A85 am selben Tag = **AEP-Schätzer** von netztransparenz.de (96/96 Viertelstunden identisch).
-- Grenzen, Summe „Phys. − Fahrplan“: Mittel +80 bzw. +570 MW, Standardabweichung 1,1–1,4 GW, Korrelation mit NRV-Saldo nur 0,13–0,21. Countertrading DE→DK1 bis 2,2 GW. HVDC-Grenzen (DK2, SE4) ≈ 0 wie erwartet.
+- `scripts/live_smoke.py`: 57 independent XML comparisons, 5,376 points, all without deviation.
+- A86 is published by all four control areas as businessType **A19**, direction **A01/A02**, unit **MWH**, docStatus **A01** (preliminary).
+- A86 (×4 → MW) against the NRV balance: **r = −0.993 / −0.999**, maximum exactly at lag 0, mean residual 3–20 MW. Sign and time axis are right.
+- ENTSO-E A85 on the same day = the **AEP estimator** on netztransparenz.de (96/96 quarter hours identical).
+- Borders, sum "phys. − schedule": mean +80 and +570 MW, standard deviation 1.1–1.4 GW, correlation with the NRV balance only 0.13–0.21. Countertrading DE→DK1 up to 2.2 GW. HVDC borders (DK2, SE4) ≈ 0 as expected.
 
 ## 5.0.0
 
-- **Fester Vergleich gegen DA beim EE-Prognosefehler.** Bisher wechselte die Vergleichsbasis im Tagesverlauf von DA über ID zur laufenden Prognose (A18). A18 ist für vergangene Viertelstunden fast ein Nowcast. Am 22.09.2026 lag der mittlere Fehler gegen A18 bei 557 MW, gegen DA bei 1.213 MW. Jetzt gilt fest DA, der Vergleich gegen den ID-Stand wird separat gezeigt.
-- **Grenzflüsse mit Gesamtfahrplan (A09, Vertragstyp A05).** Die Differenz „physisch − DA“ vermischte Intraday-Handel und Ringflüsse (Beispiel PL am 22.09.: DA +1.139 MW, physisch −18 MW). Jetzt werden DA, Intraday-XB und ungeplante Flüsse getrennt ausgewiesen, je Grenze und als Summe. Grenzen, auf denen den ganzen Tag 0 MW fließen (z. B. NordLink), werden markiert statt als „ok“ durchzugehen.
-- **Kraftwerke: Lücke bei A77 geschlossen.** Bisher wurden Anlagenmeldungen (A77) verworfen, sobald eine Zone überhaupt Blockmeldungen (A80) hatte. Anlagen, die nur auf Anlagenebene melden (Windparks, viele GuD), fehlten dadurch. Jetzt werden A77-Meldungen ergänzt, wenn für dieselbe Anlage keine A80-Meldung vorliegt. Doppelzählung wird über die ID der Anlage ausgeschlossen.
-- **Kraftwerke: Signal statt Bestand.** Der Fokus liegt auf DE-LU. Neu sind der Anteil ungeplanter Ausfälle, die Veränderung zu gestern je Zone und eine Liste neuer oder geänderter Meldungen der letzten 24 h (nach Veröffentlichungszeit). Die alte Summe über vier Länder mit 56 GW war fast nur Bestand: 70 % Ausfälle ab 30 Tagen, davon 23 GW französische Kernkraft in Revision.
-- **Regelenergie.** Ist netztransparenz.de konfiguriert, werden NRV-Saldo und aFRR/mFRR für ganz Deutschland geholt, einschließlich Amprion. Ohne diese Zugangsdaten zeigt das Dashboard die ENTSO-E-Summe der drei veröffentlichenden Regelzonen und kennzeichnet sie ausdrücklich als „ohne AMPRION“. Sind die Preise für lang und kurz identisch, wird der reBAP als eine Linie dargestellt.
-- **Absicherung.** `?day` ist auf den Zeitraum 2015 bis heute + 2 Tage begrenzt, denn jedes neue Datum kostet rund 115 Abfragen bei ENTSO-E. `/health` meldet, ob Basic Auth aktiv ist, und die Oberfläche warnt sichtbar, wenn die Seite öffentlich ist.
-- **Neue Oberfläche:** eine Signalleiste, getrennte Diagramme statt Doppelachsen, Tabellen je Grenze und Zone, Hell- und Dunkelmodus sowie eine Handyansicht.
-- **Entfernt:** Der Zeitpunkt „document created“ an den Prognosen war in Wahrheit der Abfragezeitpunkt und damit irreführend.
+- **Fixed comparison against DA for the renewables forecast error.** Until now the baseline changed during the day from DA via ID to the current forecast (A18). For past quarter hours A18 is almost a nowcast. On 22 Sep 2026 the mean error against A18 was 557 MW, against DA 1,213 MW. Now DA is fixed; the comparison against the ID state is shown separately.
+- **Cross-border flows with the total schedule (A09, contract type A05).** The difference "physical − DA" mixed intraday trading and loop flows (example PL on 22 Sep: DA +1,139 MW, physical −18 MW). DA, intraday cross-border and unplanned flows are now shown separately, per border and as a sum. Borders with 0 MW all day (e.g. NordLink) are flagged instead of passing as "ok".
+- **Power plants: A77 gap closed.** Until now, production unit notices (A77) were dropped as soon as a zone had any generation unit notices (A80) at all. Plants that only report at production unit level (wind farms, many CCGTs) were missing as a result. A77 notices are now added when there is no A80 notice for the same plant. Double counting is ruled out via the plant's ID.
+- **Power plants: signal instead of stock.** The focus is on DE-LU. New are the share of unplanned outages, the change since yesterday per zone and a list of new or changed notices from the last 24 h (by publication time). The old sum across four countries, 56 GW, was almost all stock: 70 % outages of 30 days or more, including 23 GW of French nuclear in maintenance.
+- **Balancing energy.** If netztransparenz.de is configured, the NRV balance and aFRR/mFRR are fetched for all of Germany, including Amprion. Without those credentials the dashboard shows the ENTSO-E sum of the three publishing control areas and labels it explicitly as "without AMPRION". If the long and short prices are identical, the reBAP is drawn as one line.
+- **Safeguards.** `?day` is limited to 2015 through today + 2 days, because every new date costs about 115 ENTSO-E requests. `/health` reports whether basic auth is active, and the interface shows a visible warning when the page is public.
+- **New interface:** a signal bar, separate charts instead of dual axes, tables per border and zone, light and dark mode, and a phone layout.
+- **Removed:** the "document created" time on the forecasts was really the request time and therefore misleading.
