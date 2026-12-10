@@ -4,68 +4,80 @@
 [![live](https://img.shields.io/badge/live-de--power--desk.onrender.com-2a78d6)](https://de-power-desk.onrender.com/)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Dashboard für den deutschen Intraday-Strommarkt. Es zeigt je Viertelstunde, wie weit Wind, Solar und Last von der Day-Ahead-Prognose abweichen, dazu Grenzflüsse, Kraftwerksausfälle, Systembilanz und reBAP. Die Daten kommen von ENTSO-E und netztransparenz.de.
+Dashboard for the German intraday power market. For every quarter hour it shows how far wind,
+solar and load deviate from the day-ahead forecast, plus cross-border flows, plant outages, the
+system balance and reBAP. Data comes from ENTSO-E and netztransparenz.de. The interface switches
+between German and English.
 
-Live-Version: https://de-power-desk.onrender.com
+Live: https://de-power-desk.onrender.com
 
 ![Screenshot](docs/screenshot.png)
 
-## Kacheln
+## Tiles
 
-| Kachel | Inhalt |
+| Tile | Shows |
 |---|---|
-| EE-Ist vs. DA | Wind und Solar Ist minus Day-Ahead-Prognose, aufgeteilt nach Solar, Onshore und Offshore |
-| EE-Revision 4 h | Laufende Prognose minus Day-Ahead für die nächsten vier Stunden |
-| Residuallast vs. DA | (Last − Wind − Solar) Ist minus Day-Ahead |
-| Netto-Import | Physischer Fluss, DA-Fahrplan und Gesamtfahrplan über 11 Grenzen |
-| Kraftwerke | Nicht verfügbare Leistung in DE-LU, davon ungeplant, Veränderung zu gestern. Im Panel zusätzlich FR, NL und BE |
-| Systembilanz / reBAP | NRV-Saldo, reBAP und Day-Ahead-Preis, aFRR und mFRR. Darüber live der NRV-Saldo je Minute der letzten Stunde und die NRV-Saldo-Ampel |
+| RES actual vs. DA forecast | Wind and solar actual minus day-ahead forecast, split into solar, onshore and offshore |
+| RES revision next 4 h | Current forecast minus day-ahead for the next four hours |
+| Residual load vs. DA | (Load − wind − solar) actual minus day-ahead |
+| Physical net import | Physical flow, DA schedule and total schedule across 11 borders |
+| Power plant availability | Unavailable capacity in DE-LU, of which unplanned, change since yesterday. The panel adds FR, NL and BE |
+| System balance / reBAP | NRV balance, reBAP and day-ahead price, aFRR and mFRR. Above it, live: the NRV balance per minute for the last hour and the TSOs' NRV traffic light |
 
-Unter den Kacheln zeigen die Panels den Verlauf des ganzen Liefertags. Fehlende Werte bleiben leer statt 0, vorläufige und geschätzte Werte sind markiert. Liefert eine Regelzone ihre Daten zu spät, schätzt der Desk ihren Anteil und zeigt eine Warnung.
+Below the tiles, the panels show the whole delivery day. Missing values stay empty instead of 0;
+preliminary and estimated values are marked. If a control area delivers its data late, the desk
+estimates its share and shows a warning.
 
-## Datenquellen
+## Data sources
 
-| Panel | Quelle | Abruf |
+| Panel | Source | Refresh |
 |---|---|---|
-| Systembilanz, reBAP, Regelenergie | netztransparenz.de, ohne Zugang ENTSO-E A86/A85/A24 | jede Minute |
-| Systemlage live | netztransparenz.de, NRV-Saldo je Minute und NRV-Saldo-Ampel | sobald veröffentlicht, Prüfung alle 5 Sekunden |
-| Erneuerbare | ENTSO-E A75, A69 | jede Minute |
-| Last | ENTSO-E A65 | jede Minute |
-| Grenzflüsse | ENTSO-E A11, A09 | alle 2 Minuten |
-| Kraftwerke | ENTSO-E A80, A77 | alle 10 Minuten |
-| Day-Ahead-Preis | ENTSO-E A44 | bis der Tag vollständig ist |
+| System balance, reBAP, balancing energy | netztransparenz.de, without access ENTSO-E A86/A85/A24 | every minute |
+| Live system state | netztransparenz.de, NRV balance per minute and NRV traffic light | as soon as published, checked every 5 seconds |
+| Renewables | ENTSO-E A75, A69 | every minute |
+| Load | ENTSO-E A65 | every minute |
+| Cross-border flows | ENTSO-E A11, A09 | every 2 minutes |
+| Power plants | ENTSO-E A80, A77 | every 10 minutes |
+| Day-ahead price | ENTSO-E A44 | until the day is complete |
 
-ENTSO-E veröffentlicht Ist-Werte etwa 20 bis 50 Minuten nach Ende der Viertelstunde, netztransparenz nach 5 bis 10 Minuten. Die Day-Ahead-Prognose erscheint bis 18:00 am Vortag. Für TenneT (Wind 8:00) und 50Hertz (Wind und Solar 9:00) ist ein Prognosestand vor der Auktion dokumentiert. Details in [docs/METHODIK.md](docs/METHODIK.md).
+ENTSO-E publishes actuals about 20 to 50 minutes after the end of the quarter hour,
+netztransparenz after 5 to 10 minutes. The day-ahead forecast is out by 18:00 the day before.
+For TenneT (wind 8:00) and 50Hertz (wind and solar 9:00) a forecast state before the auction is
+documented. Details in [docs/METHODOLOGY.md](docs/METHODOLOGY.md).
 
-## Lokal starten
+## Run locally
 
 ```bash
 git clone https://github.com/ak16o7/de-power-desk.git && cd de-power-desk
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env            # ENTSOE_API_KEY eintragen
+cp .env.example .env            # add your ENTSOE_API_KEY
 uvicorn app.main:app --port 8000
 ```
 
-Ohne ENTSO-E-Key lässt sich die Oberfläche mit synthetischen Daten ansehen: `python scripts/demo_server.py --port 8000`. Mit Docker geht es über `docker compose up --build`.
+Without an ENTSO-E key you can look at the interface with synthetic data:
+`python scripts/demo_server.py --port 8000`. With Docker: `docker compose up --build`.
 
-Den API-Key gibt es kostenlos: Konto auf der [ENTSO-E Transparency Platform](https://transparency.entsoe.eu/) anlegen und den API-Zugang beantragen.
+The API key is free: create an account on the
+[ENTSO-E Transparency Platform](https://transparency.entsoe.eu/) and request API access.
 
-## Konfiguration
+## Configuration
 
 | Variable | |
 |---|---|
-| `ENTSOE_API_KEY` | ENTSO-E-Token, Pflicht |
-| `NTP_CLIENT_ID`, `NTP_CLIENT_SECRET` | Zugang zu netztransparenz.de für Systembilanz, reBAP und Regelenergie |
-| `DASHBOARD_USERNAME`, `DASHBOARD_PASSWORD` | Login per HTTP Basic Auth |
-| `GAPFILL` | `0` schaltet die Schätzung verspäteter Regelzonen ab |
-| `REFRESH_*_SECONDS` | Abruftakte je Panel |
+| `ENTSOE_API_KEY` | ENTSO-E token, required |
+| `NTP_CLIENT_ID`, `NTP_CLIENT_SECRET` | Access to netztransparenz.de for system balance, reBAP and balancing energy |
+| `DASHBOARD_USERNAME`, `DASHBOARD_PASSWORD` | Login via HTTP basic auth |
+| `GAPFILL` | `0` turns off the estimate for late control areas |
+| `REFRESH_*_SECONDS` | Refresh interval per panel |
 
-Alle Variablen mit Standardwerten stehen in [`.env.example`](.env.example).
+All variables with their defaults are in [`.env.example`](.env.example).
 
 ## Deployment
 
-Der Desk läuft als Docker-Dienst auf Render. Ein Push auf `main` geht live, sobald die Tests durch sind. Damit der Free-Tarif nicht einschläft, ruft ein Uptime-Monitor alle paar Minuten `/health` auf. Mehr in [DEPLOY-RENDER.md](DEPLOY-RENDER.md).
+The desk runs as a Docker service on Render. A push to `main` goes live once the tests pass. To
+keep the free plan from falling asleep, an uptime monitor calls `/health` every few minutes. More
+in [DEPLOY-RENDER.md](DEPLOY-RENDER.md).
 
 ## Tests
 
@@ -74,28 +86,32 @@ pip install -r requirements-dev.txt
 python -m unittest discover -s tests
 ```
 
-Die Tests laufen offline gegen gespeicherte ENTSO-E-Dokumente. Für Abgleiche mit den echten Quellen gibt es `scripts/live_smoke.py` (ENTSO-E), `scripts/ntp_check.py` (netztransparenz) und `scripts/gapfill_backtest.py` (Rückrechnung der Schätzung). `scripts/nrv_direction_fit.py` passt das Richtungsmodell für den NRV-Saldo neu an.
+The tests run offline against stored ENTSO-E documents. For checks against the real sources there
+are `scripts/live_smoke.py` (ENTSO-E), `scripts/ntp_check.py` (netztransparenz) and
+`scripts/gapfill_backtest.py` (replays the estimate). `scripts/nrv_direction_fit.py` refits the
+direction model for the NRV balance.
 
-## Aufbau
+## Layout
 
 ```
 app/
-  main.py        FastAPI, Abrufe, Panels, Hintergrund-Aktualisierung
-  ntp.py         netztransparenz.de-Client
-  gapfill.py     Schätzung einer verspäteten Regelzone
-  quality.py     Vollständigkeit je Panel
-  nrv_direction.json  Richtungsmodell für den NRV-Saldo (nicht auf der Seite, zur Auswertung)
+  main.py        FastAPI, fetching, panels, background refresh
+  ntp.py         netztransparenz.de client
+  gapfill.py     estimate for a late control area
+  quality.py     completeness per panel
+  nrv_direction.json  direction model for the NRV balance (not on the page, for evaluation)
   static/        app.js, style.css, Plotly
   templates/     index.html
-scripts/         Demo-Server, Live-Abgleiche, Rückrechnung
+scripts/         demo server, live checks, replay
 tests/
 docs/
 ```
 
 ## Changelog
 
-Siehe [CHANGELOG.md](CHANGELOG.md).
+See [CHANGELOG.md](CHANGELOG.md).
 
-## Lizenz
+## Licence
 
-MIT. Die Daten stammen von der ENTSO-E Transparency Platform und netztransparenz.de, es gelten deren Nutzungsbedingungen. Keine Anlageberatung.
+MIT. The data comes from the ENTSO-E Transparency Platform and netztransparenz.de; their terms of
+use apply. Not investment advice.

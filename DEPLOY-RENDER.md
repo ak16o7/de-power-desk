@@ -1,55 +1,91 @@
-# Update des bestehenden Render-Dienstes
+# Updating the existing Render service
 
-> **v5.8 → v5.9:** keine Pflicht-Variablen. Neu: Warnung bei veralteten Ist-Werten und Überbrückung einer späten Regelzone ([CHANGELOG](CHANGELOG.md), 5.9.0). **Überbrückung abschalten, ohne Code:** Render → Environment → `GAPFILL` = `0`; die Warnung bleibt. Optional `GAPFILL_AFTER_MINUTES` (75) und `STALE_ACTUAL_MINUTES` (90). Solange eine Regelzone fehlt, kommen je Aktualisierung rund 10 ENTSO-E-Abfragen hinzu.
+> **v5.8 → v5.9:** no required variables. New: a warning for stale actuals and a bridge for a late
+> control area ([CHANGELOG](CHANGELOG.md), 5.9.0). **Turn the bridge off without code:** Render →
+> Environment → `GAPFILL` = `0`; the warning stays. Optional `GAPFILL_AFTER_MINUTES` (75) and
+> `STALE_ACTUAL_MINUTES` (90). While a control area is missing, each refresh adds about 10 ENTSO-E
+> requests.
 >
-> **v5.3 → v5.4.1:** keine Pflicht-Variablen. Neu ist die vorläufige Systembilanz aus netztransparenz (nur aktiv, wenn `NTP_CLIENT_ID/SECRET` gesetzt sind). **Zurück zum alten Verhalten, ohne Code:** Render → Environment → `NTP_IMBALANCE_NOWCAST` = `0` → Save; Render startet den Dienst neu. **Komplett zurück:** auf GitHub im Pull Request von v5.4.1 „Revert“ klicken und den erzeugten Pull Request mergen, oder den Tag `v5.3` erneut deployen.
+> **v5.3 → v5.4.1:** no required variables. New is the preliminary system balance from
+> netztransparenz (only active when `NTP_CLIENT_ID/SECRET` are set). **Back to the old behaviour
+> without code:** Render → Environment → `NTP_IMBALANCE_NOWCAST` = `0` → Save; Render restarts the
+> service. **All the way back:** on GitHub, click "Revert" in the v5.4.1 pull request and merge the
+> pull request it creates, or redeploy the tag `v5.3`.
 >
-> **v5.1 → v5.2:** keine Pflicht-Variablen. Der Dienst aktualisiert die Daten jetzt selbst im Hintergrund. Auf dem Free-Tarif muss dafür ein Uptime-Monitor (z. B. UptimeRobot) **`/health`** alle 5–10 Minuten abrufen – nicht `/` (würde bei aktivem Login 401 liefern). Optional: `BACKGROUND_REFRESH=0` schaltet die Hintergrund-Aktualisierung ab (dann Verhalten wie v5.1); `REFRESH_*_SECONDS` und `STALE_MAX_SECONDS` siehe `.env.example`. Nach dem Deploy: `/health` zeigt `"version":"5.2.0"`, `"background_refresh":true` und nach ~1 min unter `refreshed` alle fünf Panels.
+> **v5.1 → v5.2:** no required variables. The service now refreshes the data itself in the
+> background. On the free plan an uptime monitor (e.g. UptimeRobot) has to call **`/health`** every
+> 5–10 minutes for that – not `/` (that returns 401 when the login is active). Optional:
+> `BACKGROUND_REFRESH=0` turns the background refresh off (behaviour as in v5.1);
+> `REFRESH_*_SECONDS` and `STALE_MAX_SECONDS`, see `.env.example`. After the deploy: `/health`
+> shows `"version":"5.2.0"`, `"background_refresh":true` and after ~1 min all five panels under
+> `refreshed`.
 >
-> **v5.0 → v5.1:** keine neuen Pflicht-Variablen. Optional `ENTSOE_PAST_DAY_CACHE_SECONDS` (Standard 3600) und `LOG_LEVEL` (Standard INFO). Wenn der Dienst nicht über das Blueprint verwaltet wird, in Render unter **Settings → Build & Deploy → Auto-Deploy** „After CI Checks Pass“ wählen, damit nur Commits mit grünen Tests live gehen.
+> **v5.0 → v5.1:** no new required variables. Optional `ENTSOE_PAST_DAY_CACHE_SECONDS` (default
+> 3600) and `LOG_LEVEL` (default INFO). If the service is not managed through the blueprint, choose
+> "After CI Checks Pass" in Render under **Settings → Build & Deploy → Auto-Deploy**, so that only
+> commits with green tests go live.
 
-## Erstmaliges Update auf v5.0
+## First update to v5.0
 
-1. Den **Inhalt** von `entsoe-desk-v5.0-web` in den Root des bestehenden Repos kopieren. `Dockerfile`, `render.yaml` und `app/` liegen weiter direkt im Root. Die alten Dateien `AUDIT-v4.4*.md` und `validation/` können gelöscht werden.
-2. Lokal prüfen:
+1. Copy the **contents** of `entsoe-desk-v5.0-web` into the root of the existing repo.
+   `Dockerfile`, `render.yaml` and `app/` stay directly in the root. The old files
+   `AUDIT-v4.4*.md` and `validation/` can be deleted.
+2. Check locally:
    ```bash
    pip install -r requirements-dev.txt
    python -m unittest discover -s tests
-   python scripts/demo_server.py      # optional: Oberfläche ohne API-Key ansehen
+   python scripts/demo_server.py      # optional: look at the interface without an API key
    ```
-3. In Render unter **Environment** setzen:
-   - `ENTSOE_API_KEY`: bleibt wie bisher
-   - `DASHBOARD_USERNAME` und `DASHBOARD_PASSWORD`: **dringend empfohlen**. Ohne sie ist das Dashboard öffentlich, und jeder kann über `?day=` dein ENTSO-E-Kontingent verbrauchen. Bei mehr als 400 Anfragen pro Minute sperrt ENTSO-E Token bzw. IP.
-   - optional `NTP_CLIENT_ID` und `NTP_CLIENT_SECRET` (siehe unten)
-   - Bewusst ohne Login (z. B. zum Testen): Benutzer und Passwort leer lassen und `DASHBOARD_PUBLIC_OK=true` setzen. Dann verschwindet die Warnung „Öffentlich ohne Login“.
-4. Committen und auf den Branch pushen, den Render deployt. Auto-Deploy baut neu, die URL bleibt gleich.
-5. `/health` aufrufen. Erwartet werden `version` = `5.2.0`, `configured` = `true`, `auth_enabled` = `true` und `netztransparenz` = `true`.
-6. `python scripts/smoke_http.py --base-url https://de-power-desk.onrender.com --day <gestern> --user … --password …`
+3. In Render, under **Environment**, set:
+   - `ENTSOE_API_KEY`: unchanged
+   - `DASHBOARD_USERNAME` and `DASHBOARD_PASSWORD`: **strongly recommended**. Without them the
+     dashboard is public, and anyone can burn your ENTSO-E quota through `?day=`. Above 400
+     requests per minute ENTSO-E blocks the token or IP.
+   - optionally `NTP_CLIENT_ID` and `NTP_CLIENT_SECRET` (see below)
+   - Deliberately without login (e.g. for testing): leave user and password empty and set
+     `DASHBOARD_PUBLIC_OK=true`. The "Public, no login" warning then disappears.
+4. Commit and push to the branch Render deploys. Auto-deploy rebuilds; the URL stays the same.
+5. Call `/health`. Expected: `version` = `5.2.0`, `configured` = `true`, `auth_enabled` = `true`
+   and `netztransparenz` = `true`.
+6. `python scripts/smoke_http.py --base-url https://de-power-desk.onrender.com --day <yesterday> --user … --password …`
 
-## netztransparenz.de (optional, aber der einzige Weg zu aFRR für ganz Deutschland)
+## netztransparenz.de (optional, but the only way to aFRR for all of Germany)
 
-ENTSO-E hat für Amprion keine Aktivierungsdaten. Die Summe für Deutschland gibt es deshalb nur bei den Übertragungsnetzbetreibern selbst.
+ENTSO-E has no activation data for Amprion. The total for Germany is therefore only available from
+the TSOs themselves.
 
-1. Kostenlos registrieren unter https://extranet.netztransparenz.de und im OAuth Manager einen API-Client anlegen.
-2. Client-ID und Secret als `NTP_CLIENT_ID` und `NTP_CLIENT_SECRET` in Render eintragen.
-3. Danach meldet `/health` `"netztransparenz": true`. Im Panel „Systembilanz“ steht dann die Quelle „netztransparenz.de“ auf `ok`, und die Kachel zeigt NRV-Saldo sowie aFRR für ganz Deutschland.
+1. Register for free at https://extranet.netztransparenz.de and create an API client in the
+   OAuth manager.
+2. Enter the client ID and secret in Render as `NTP_CLIENT_ID` and `NTP_CLIENT_SECRET`.
+3. `/health` then reports `"netztransparenz": true`. In the "System balance" panel the source
+   "netztransparenz.de" shows `ok`, and the tile shows the NRV balance and aFRR for all of Germany.
 
-**Vor dem Deploy lokal prüfen (1 Minute):**
+**Check locally before deploying (1 minute):**
 
 ```bash
-NTP_CLIENT_ID=… NTP_CLIENT_SECRET=… python scripts/ntp_check.py --day <gestern>
+NTP_CLIENT_ID=… NTP_CLIENT_SECRET=… python scripts/ntp_check.py --day <yesterday>
 ```
 
-Das Skript meldet, ob das Token funktioniert, welche URL-Form die API akzeptiert, wie die CSV-Kopfzeile aussieht und welche Werte für Deutschland ankommen. Am Ende steht `RESULT: OK` oder die Stelle, an der es hakt. Das Secret wird nie ausgegeben.
+The script reports whether the token works, which URL form the API accepts, what the CSV header
+looks like and which values arrive for Germany. It ends with `RESULT: OK` or the point where it
+gets stuck. The secret is never printed.
 
-Die API-Dokumentation zeigt den Zeitraum nicht eindeutig: als Pfad (`…/Betrieblich/<von>/<bis>`) oder als Query (`?dateFrom=…&dateTo=…`). Der Client probiert beide Formen und merkt sich die, die funktioniert. Liefert der betriebliche Datensatz für einen Tag nichts, nimmt er den qualitätsgesicherten. Nach dem Deploy steht unter `/api/balancing` → `sources.NTP.diag` je Datensatz, welche Variante gegriffen hat (ohne Zugangsdaten). Bei Fehlern fällt das Dashboard auf ENTSO-E zurück und zeigt den Fehler an.
+The API documentation is ambiguous about the time range: as a path (`…/Betrieblich/<from>/<to>`)
+or as a query (`?dateFrom=…&dateTo=…`). The client tries both and remembers the one that works. If
+the operational dataset returns nothing for a day, it takes the quality-assured one. After the
+deploy, `/api/balancing` → `sources.NTP.diag` shows per dataset which variant was used (without
+credentials). On errors the dashboard falls back to ENTSO-E and shows the error.
 
-## Betrieb
+## Operations
 
-- Ein vollständiger Seitenaufbau kostet rund 115 Abfragen bei ENTSO-E (vorher rund 90, weil jetzt der Gesamtfahrplan für jede Grenze dazukommt). Server-Cache: 4 min, bei Grenzen und Regelenergie 10 min, bei Kraftwerken 15 min. Der Limiter gilt pro Prozess.
-- Im Free-Tier schläft der Dienst nach 15 Minuten ohne Zugriff ein. Der erste Aufruf danach dauert 30–60 s, und der Cache ist leer.
-- netztransparenz.de erlaubt 2 Anfragen pro Sekunde; der Client hält Abstand. Wer das Limit wiederholt überschreitet, wird 2 Stunden gesperrt.
+- A full page build costs about 115 ENTSO-E requests (about 90 before, the total schedule for every
+  border is now included). Server cache: 4 min, 10 min for borders and balancing, 15 min for power
+  plants. The limiter is per process.
+- On the free tier the service sleeps after 15 minutes without requests. The first call after that
+  takes 30–60 s, and the cache is empty.
+- netztransparenz.de allows 2 requests per second; the client keeps its distance. Repeatedly going
+  over the limit gets you blocked for 2 hours.
 
 ## Rollback
 
-Den v4.4.1-Commit erneut deployen. Es gibt keine Migrationen, und die neuen Variablen sind optional.
+Redeploy the v4.4.1 commit. There are no migrations, and the new variables are optional.
