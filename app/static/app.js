@@ -142,8 +142,8 @@
   const fuel = (f) => esc((lang() === 'de' && FUEL_DE[f]) || f || '');
   const DOCS = { de: { A80: 'Blockmeldungen', A77: 'Anlagenmeldungen' }, en: { A80: 'Unit notices', A77: 'Plant notices' } };
   const STATES = {
-    de: { ok: 'ok', partial: 'unvollständig', no_data: 'keine Daten', empty: 'keine Daten', error: 'Fehler', not_configured: 'nicht konfiguriert' },
-    en: { ok: 'ok', partial: 'incomplete', no_data: 'no data', empty: 'no data', error: 'error', not_configured: 'not configured' },
+    de: { ok: 'ok', partial: 'unvollständig', no_data: 'keine Daten', empty: 'keine Daten', error: 'Fehler', not_configured: 'nicht konfiguriert', fallback: 'Ersatzquelle' },
+    en: { ok: 'ok', partial: 'incomplete', no_data: 'no data', empty: 'no data', error: 'error', not_configured: 'not configured', fallback: 'fallback source' },
   };
   const stateName = (v) => STATES[lang()][v] || v;
   const PANEL_NAMES = {
@@ -364,7 +364,7 @@
     const ico = cls === 'ok' ? '✓' : cls === 'warn' ? '!' : cls === 'bad' ? '×' : '·';
     return `<span class="chip ${cls}" title="${esc(title)}"><span class="ico">${ico}</span>${esc(text)}</span>`;
   }
-  const stateCls = (s) => (s === 'ok' || s === 'complete' ? 'ok' : s === 'partial' || s === 'not_configured' || s === 'no_data' || s === 'empty' ? 'warn' : 'bad');
+  const stateCls = (s) => (s === 'ok' || s === 'complete' ? 'ok' : s === 'partial' || s === 'not_configured' || s === 'no_data' || s === 'empty' || s === 'fallback' ? 'warn' : 'bad');
 
   // ---------- chart helpers ----------
   const PLOT_CFG = { displayModeBar: false, responsive: true };
@@ -984,8 +984,10 @@
 
   // Display names for the balancing sources (API labels are technical).
   const SYS_SOURCES = {
-    de: { A86: 'Bilanz (ENTSO-E A86)', A85: 'reBAP (ENTSO-E A85)', NTP: 'netztransparenz.de', '12.3.E': 'Regelenergie (ENTSO-E A24)', DA: 'Day-Ahead-Preise (ENTSO-E)' },
-    en: { A86: 'Balance (ENTSO-E A86)', A85: 'reBAP (ENTSO-E A85)', NTP: 'netztransparenz.de', '12.3.E': 'Balancing energy (ENTSO-E A24)', DA: 'Day-ahead prices (ENTSO-E)' },
+    de: { A86: 'Bilanz (ENTSO-E A86)', A85: 'reBAP (ENTSO-E A85)', NTP: 'netztransparenz.de', '12.3.E': 'Regelenergie (ENTSO-E A24)', DA: 'Day-Ahead-Preise (ENTSO-E)',
+          DA_EC: 'Day-Ahead-Preise von Energy-Charts/SMARD, ENTSO-E hat keine' },
+    en: { A86: 'Balance (ENTSO-E A86)', A85: 'reBAP (ENTSO-E A85)', NTP: 'netztransparenz.de', '12.3.E': 'Balancing energy (ENTSO-E A24)', DA: 'Day-ahead prices (ENTSO-E)',
+          DA_EC: 'Day-ahead prices from Energy-Charts/SMARD, ENTSO-E has none' },
   };
   function renderSys() {
     const d = state.data.balancing;
@@ -1131,7 +1133,7 @@
     // With netztransparenz active, ENTSO-E A24 is just the fallback.
     const ntpOk = src.NTP?.state === 'ok';
     const relevant = Object.entries(src).filter(([key]) => !(ntpOk && key === '12.3.E'));
-    const label = (key, v) => `${SYS_SOURCES[lang()][key] || v.label}: ${stateName(v.state)}`;
+    const label = (key, v) => `${SYS_SOURCES[lang()][key] || v.label}${v.state === 'fallback' ? '' : `: ${stateName(v.state)}`}`;
     $('srcSys').innerHTML = relevant.filter(([, v]) => stateCls(v.state) !== 'ok').map(([key, v]) => chip(label(key, v), stateCls(v.state), v.scope || '')).join('');
     $('srcSysAll').textContent = relevant.map(([key, v]) => `${stateCls(v.state) === 'ok' ? '✓' : '!'} ${label(key, v)}`).join(' · ');
   }

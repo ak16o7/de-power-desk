@@ -38,7 +38,7 @@ estimates its share and shows a warning.
 | Load | ENTSO-E A65 | every minute |
 | Cross-border flows | ENTSO-E A11, A09 | every 2 minutes |
 | Power plants | ENTSO-E A80, A77 | every 10 minutes |
-| Day-ahead price | ENTSO-E A44 | until the day is complete |
+| Day-ahead price | ENTSO-E A44; for a day ENTSO-E does not have, Energy-Charts (same SDAC result, data Bundesnetzagentur \| SMARD.de, CC BY 4.0), marked in the panel | until the day is complete |
 
 ENTSO-E publishes actuals about 20 to 50 minutes after the end of the quarter hour,
 netztransparenz after 5 to 10 minutes. The day-ahead forecast is out by 18:00 the day before.

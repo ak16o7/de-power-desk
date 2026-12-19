@@ -35,7 +35,7 @@ from fastapi.staticfiles import StaticFiles
 from app import gapfill, ntp
 from app.quality import classify_notice, outage_breakdown, panel_quality
 
-VERSION = "5.10.8"
+VERSION = "5.10.9"
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 
@@ -1996,6 +1996,8 @@ DA_LOCK = threading.Lock()
 # Day-ahead prices are final once the whole day is out: a later failed
 # fetch keeps the last complete set instead of dropping the line.
 DA_LAST_GOOD: dict[str, dict[datetime, float]] = {}
+DA_FAILED: dict[str, str] = {}        # day -> last failed status (no_data, error) until a fetch succeeds
+EC_PRICE_URL = "https://api.energy-charts.info/price"
 
 
 def parse_day_ahead_prices(content: bytes) -> dict[datetime, float]:
@@ -2040,29 +2042,50 @@ def parse_day_ahead_prices(content: bytes) -> dict[datetime, float]:
     return by_seq.get("1", {})
 
 
+def energy_charts_day_ahead(start: datetime, end: datetime) -> dict[datetime, float]:
+    """The same SDAC day-ahead prices (DE-LU) from Energy-Charts (Fraunhofer ISE; data
+    Bundesnetzagentur | SMARD.de, CC BY 4.0). Only the fallback when ENTSO-E has none
+    for a day: the Transparency Platform misses whole days now and then."""
+    fmt = "%Y-%m-%dT%H:%MZ"
+    r = SESSION.get(EC_PRICE_URL, params={"bzn": "DE-LU", "start": start.astimezone(UTC).strftime(fmt),
+                                          "end": end.astimezone(UTC).strftime(fmt)}, timeout=HTTP_TIMEOUT)
+    r.raise_for_status()
+    j = r.json()
+    out = {}
+    for ts, v in zip(j.get("unix_seconds") or [], j.get("price") or []):
+        t = datetime.fromtimestamp(int(ts), UTC)
+        if v is not None and start <= t < end:
+            out[t] = float(v)
+    return out
+
+
 def day_ahead_prices(d: Date, start: datetime, end: datetime, fetch: bool = True) -> tuple[dict[datetime, float], str]:
     """Day-ahead prices of one delivery day and their status (ok, partial,
-    no_data, error; 'pending' with fetch=False and nothing cached yet).
+    no_data, error; 'fallback': from Energy-Charts because ENTSO-E has none;
+    'pending' with fetch=False and nothing fetched yet).
     Published at about 13:00 the day before and final, so a complete day is
     kept 6 h, and after a failed fetch the last complete set stays. Missing
     or failed without one: retried after 1 min (01.12.2026: one failed fetch
-    after a deploy left the line out for 15 min). Today's prices are fetched
-    by the refresher's slow lane; the minute-by-minute balancing build only
-    reads the cache (fetch=False), so a slow ENTSO-E (30 s on 01.12.2026)
-    never holds up the system balance."""
+    after a deploy left the line out for 15 min); a complete day from the
+    fallback is kept 10 min, then ENTSO-E is asked again. Today's prices are
+    fetched by the refresher's slow lane; the minute-by-minute balancing
+    build only reads the cache (fetch=False), so a slow ENTSO-E (30 s on
+    01.12.2026) never holds up the system balance. A failure stays visible
+    between fetches (DA_FAILED), so the panel shows it instead of nothing."""
     key = cache_key("da_prices", d)
     hit = CACHE.get(key)
     if hit is not None or not fetch:
-        return hit if hit is not None else ({}, "pending")
+        return hit if hit is not None else ({}, DA_FAILED.get(d.isoformat(), "pending"))
     with DA_LOCK:
         hit = CACHE.get(key)
         if hit is not None:
             return hit
         eic = AREAS[DA_ZONE]
+        n = int((end - start) / Q15)
         try:
             raw = parse_day_ahead_prices(entsoe_request({"documentType": "A44", "in_Domain": eic, "out_Domain": eic}, start, end))
             prices = {t: v for t, v in raw.items() if start <= t < end}
-            status = "ok" if len(prices) == int((end - start) / Q15) else "partial" if prices else "no_data"
+            status = "ok" if len(prices) == n else "partial" if prices else "no_data"
         except LookupError:
             prices, status = {}, "no_data"
         except Exception as e:  # never break the balancing panel over a missing reference line
@@ -2075,7 +2098,23 @@ def day_ahead_prices(d: Date, start: datetime, end: datetime, fetch: bool = True
         elif d.isoformat() in DA_LAST_GOOD:
             prices, status = DA_LAST_GOOD[d.isoformat()], "ok"
             return CACHE.set(key, (prices, status), 300)   # final prices: keep them, try again later
-        return CACHE.set(key, (prices, status), ttl_for(d, 6 * 3600) if status == "ok" else 60)
+        elif API_KEY:                       # a configured desk only (no key: demo and tests, no network)
+            try:
+                fb = energy_charts_day_ahead(start, end)
+            except Exception as e:
+                LOG.warning("day-ahead prices %s from Energy-Charts: %s", d, e)
+                fb = {}
+            if len(fb) == n:
+                LOG.info("day-ahead prices %s: ENTSO-E %s, taken from Energy-Charts", d, status)
+                prices, status = fb, "fallback"
+        if status in ("ok", "fallback", "partial"):
+            DA_FAILED.pop(d.isoformat(), None)
+        else:
+            DA_FAILED[d.isoformat()] = status
+            if len(DA_FAILED) > 40:
+                DA_FAILED.pop(min(DA_FAILED))
+        ttl = ttl_for(d, 6 * 3600) if status == "ok" else 600 if status == "fallback" else 60
+        return CACHE.set(key, (prices, status), ttl)
 
 
 def with_day_ahead(panel: dict[str, Any], d: Date, start: datetime, end: datetime, fetch: bool = True) -> dict[str, Any]:
@@ -2095,7 +2134,11 @@ def with_day_ahead(panel: dict[str, Any], d: Date, start: datetime, end: datetim
         "da_day_max_eur_mwh": round(max(prices.values()), 2) if prices else None,
         "da_day_min_eur_mwh": round(min(prices.values()), 2) if prices else None,
     })
-    if status != "pending":
+    if status == "fallback":
+        panel.setdefault("sources", {})["DA_EC"] = {
+            "state": "fallback", "scope": "DE-LU",
+            "label": "Energy-Charts day-ahead prices (SDAC, DE-LU; Bundesnetzagentur | SMARD.de, CC BY 4.0), ENTSO-E has none"}
+    elif status != "pending":
         panel.setdefault("sources", {})["DA"] = {"state": status, "label": "ENTSO-E day-ahead prices (A44, DE-LU, SDAC)", "scope": "DE-LU"}
     return panel
 
@@ -2390,7 +2433,8 @@ def refresh_balancing() -> bool:
         nd = ntp.fetch_block(start, end)
         if nd["status"].get("nrv") == "ok":
             # A day-ahead price that arrives later (fetch failed) is news too.
-            fp = f"{_ntp_fingerprint(nd)}|da={len(day_ahead_prices(d, start, end, fetch=False)[0])}"
+            da, da_status = day_ahead_prices(d, start, end, fetch=False)
+            fp = f"{_ntp_fingerprint(nd)}|da={len(da)}:{da_status}"
             if fp == BALANCING_STATE["fp"] and CACHE.get_stale(key, STALE_MAX_SECONDS) is not None:
                 return False
             CACHE.set(key, with_day_ahead(build_balancing_ntp(d, start, end, nd), d, start, end, fetch=False), ttl)

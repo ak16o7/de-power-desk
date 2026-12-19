@@ -50,6 +50,7 @@ class CacheTests(unittest.TestCase):
     def setUp(self):
         m.CACHE.clear()
         m.DA_LAST_GOOD.clear()
+        m.DA_FAILED.clear()
         self.start, self.end, _ = m.day_bounds(self.d.isoformat())
         self.calls = 0
 
@@ -103,10 +104,67 @@ class CacheTests(unittest.TestCase):
         self.assertEqual((status, prices), ('ok', good))
 
 
+class FallbackTests(unittest.TestCase):
+    """ENTSO-E has no prices for a day: Energy-Charts (same SDAC result, via SMARD) fills in."""
+    d = datetime(2026, 12, 1).date()
+
+    def setUp(self):
+        m.CACHE.clear()
+        m.DA_LAST_GOOD.clear()
+        m.DA_FAILED.clear()
+        self.start, self.end, _ = m.day_bounds(self.d.isoformat())
+        self.day = {self.start + i * m.Q15: 100.0 + i for i in range(96)}
+        for p in (patch.object(m, 'API_KEY', 'k'),
+                  patch.object(m, 'entsoe_request', side_effect=LookupError('No matching data found'))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_a_day_missing_at_entsoe_comes_from_energy_charts(self):
+        with patch.object(m, 'energy_charts_day_ahead', return_value=self.day):
+            prices, status = m.day_ahead_prices(self.d, self.start, self.end)
+        self.assertEqual((status, len(prices)), ('fallback', 96))
+        p = m.with_day_ahead({'kpi': {}, 'series': {}}, self.d, self.start, self.end, fetch=False)
+        self.assertEqual(len(p['series']['Day-ahead price']), 96)
+        self.assertEqual(p['sources']['DA_EC']['state'], 'fallback')
+        self.assertNotIn('DA', p['sources'])
+        self.assertEqual(p['kpi']['da_day_max_eur_mwh'], 195.0)
+
+    def test_entsoe_replaces_the_fallback_once_it_has_the_day(self):
+        with patch.object(m, 'energy_charts_day_ahead', return_value=self.day):
+            m.day_ahead_prices(self.d, self.start, self.end)
+        m.CACHE.clear()                     # 10 min later: ENTSO-E is asked again
+        with patch.object(m, 'entsoe_request', return_value=(FIX / 'live_A44_DE_LU.xml').read_bytes()):
+            prices, status = m.day_ahead_prices(self.d, self.start, self.end)
+        self.assertEqual((status, prices[self.start]), ('ok', 186.51))
+
+    def test_an_incomplete_fallback_is_not_used(self):
+        with patch.object(m, 'energy_charts_day_ahead', return_value=dict(list(self.day.items())[:10])):
+            self.assertEqual(m.day_ahead_prices(self.d, self.start, self.end), ({}, 'no_data'))
+
+    def test_a_failure_stays_visible_between_fetches(self):
+        with patch.object(m, 'energy_charts_day_ahead', side_effect=RuntimeError('HTTP 503')), \
+                self.assertLogs('de_power_desk', level='WARNING'):
+            m.day_ahead_prices(self.d, self.start, self.end)
+        m.CACHE.clear()                     # the minute's entry expired, the next fetch has not run yet
+        self.assertEqual(m.day_ahead_prices(self.d, self.start, self.end, fetch=False), ({}, 'no_data'))
+        p = m.with_day_ahead({'kpi': {}, 'series': {}}, self.d, self.start, self.end, fetch=False)
+        self.assertEqual(p['sources']['DA']['state'], 'no_data')
+
+    def test_energy_charts_answer_is_read_in_the_day_only(self):
+        t0 = int(self.start.timestamp())
+        body = {'unix_seconds': [t0 - 900, t0, t0 + 900, t0 + 1800], 'price': [1.0, 109.22, None, 112.08]}
+        resp = type('R', (), {'raise_for_status': lambda self: None, 'json': lambda self: body})()
+        with patch.object(m.SESSION, 'get', return_value=resp) as get:
+            prices = m.energy_charts_day_ahead(self.start, self.end)
+        self.assertEqual(prices, {self.start: 109.22, self.start + 2 * m.Q15: 112.08})
+        self.assertEqual(get.call_args.kwargs['params']['bzn'], 'DE-LU')
+
+
 class PanelTests(unittest.TestCase):
     def setUp(self):
         m.CACHE.clear()
         m.DA_LAST_GOOD.clear()
+        m.DA_FAILED.clear()
         m.BALANCING_STATE.update(fp=None, day=None, fallback_at=None)
 
     def test_kpis_compare_the_same_quarter_hour(self):

@@ -2,6 +2,12 @@
 
 Newest version first.
 
+## 5.10.9 · Day-ahead prices when ENTSO-E has none for the day
+
+- On 19 Dec 2026 the system balance panel showed no day-ahead line all morning: the desk got no day-ahead prices from ENTSO-E for the day, while the auction result was out as usual (Energy-Charts/SMARD had all 96 quarter hours).
+- Fallback: if ENTSO-E has no complete day, the prices come from Energy-Charts (Fraunhofer ISE; data Bundesnetzagentur | SMARD.de, CC BY 4.0), the same SDAC result. The panel says so ("Day-ahead prices from Energy-Charts/SMARD, ENTSO-E has none"). Only a complete day is used. After 10 minutes ENTSO-E is asked again and replaces the fallback once it has the day.
+- A failure is now visible: before, a failed fetch was kept for one minute only, and the panel in between showed neither the line nor a warning. Now "Day-ahead prices (ENTSO-E): no data" stays until a fetch succeeds.
+
 ## 5.10.8 · Balancing energy: three lines, split in the tooltip, mFRR as a marker
 
 - Lines: NRV balance (demand), domestic (aFRR + mFRR activated in Germany), across borders (aFRR via PICASSO and IGCC + mFRR via MARI). The hover box lists aFRR and mFRR separately for each line, e.g. "across borders 643 MW · aFRR 459 · mFRR 184" (10 Nov 07:45).
