@@ -2,6 +2,10 @@
 
 Newest version first.
 
+## 5.11.1 · A slow request no longer holds up its panel
+
+A request that fails at ENTSO-E takes 20 to 30 seconds to do so, and the panel waited for it: measured after 5.11.0, a border run took 24 to 150 seconds. A panel now waits 8 seconds, is built with the answers it has, and is rebuilt when the late ones arrive.
+
 ## 5.11.0 · New data at once, one failed request no longer blocks a panel
 
 - One failed request: ENTSO-E drops single requests (gateway timeouts, several per hour on 21 Dec 2026). A panel is built from up to 66 of them, and one failure discarded the whole panel: borders were rebuilt every 4 to 10 minutes instead of every 2, outages were once 31 minutes old, and the latest forecast disappeared for a minute. Now the failed part keeps its last answer and only that part is requested again after 10, 20 and 40 seconds.

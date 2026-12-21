@@ -16,7 +16,7 @@ import zipfile
 import zlib
 from collections import deque
 from contextlib import asynccontextmanager
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait as wait_futures
 from datetime import date as Date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -36,7 +36,7 @@ from fastapi.staticfiles import StaticFiles
 from app import gapfill, ntp
 from app.quality import classify_notice, outage_breakdown, panel_quality
 
-VERSION = "5.11.0"
+VERSION = "5.11.1"
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 
@@ -368,11 +368,22 @@ class Parts:
     Now a failed part keeps its last good answer, only that part is asked again
     after 10-40 s (BackgroundRefresher), and the panel says how old it is.
 
+    A request that fails in the end takes 20-30 s to do so, and the panel used to
+    wait for it. The refresher now sets a deadline per run: a part that has a
+    last answer and is not there by then stays as it was, its request goes on,
+    and the panel is rebuilt once the answer has come.
+
     Kept for the running day only; the entries live in CACHE. After `keep`
     seconds without a good answer the part counts as missing."""
 
+    WORKERS = 12   # requests at a time per panel
+
     def __init__(self) -> None:
         self.reuse_since: dict[str, float] = {}   # scope -> only parts older than this are asked again (retry run)
+        self.deadline: dict[str, float] = {}      # scope -> time.monotonic() until which this run waits
+        self._pools: dict[str, ThreadPoolExecutor] = {}
+        self._inflight: dict[str, Any] = {}
+        self._lock = threading.Lock()
 
     @staticmethod
     def _prefix(scope: str, start: datetime) -> str:
@@ -393,6 +404,22 @@ class Parts:
             since = self.reuse_since.get(scope) if live else None
             if now < entry["fresh_until"] or (since is not None and entry["failed_at"] is None and entry["ok_at"] >= since):
                 return self._value(entry)
+        def ask() -> Any:
+            return self._ask(key, part, entry, fetch, ttl, keep, ok, sticky, live)
+
+        until = self.deadline.get(scope)
+        if until is None or not live or not entry or entry["ok_at"] is None:
+            return ask()
+        with self._lock:
+            request = self._inflight.get(key)
+            if request is None:
+                pool = self._pools.get(scope) or self._pools.setdefault(scope, ThreadPoolExecutor(self.WORKERS, f"entsoe-{scope}"))
+                request = self._inflight[key] = pool.submit(ask)
+                request.add_done_callback(lambda _: self._inflight.pop(key, None))
+        done, _ = wait_futures([request], timeout=max(0.0, until - time.monotonic()))
+        return request.result() if done else self._value(entry)
+
+    def _ask(self, key: str, part: str, entry: dict[str, Any] | None, fetch, ttl, keep: int, ok, sticky: bool, live: bool) -> Any:
         try:
             value = fetch()
             failure = None if ok is None or ok(value) else "error"
@@ -424,6 +451,17 @@ class Parts:
         if entry["value"] is NO_DATA:
             raise LookupError("No matching data found")
         return entry["value"]
+
+    def pending(self, scope: str, start: datetime) -> bool:
+        """Requests of this panel that are still running after its last build."""
+        prefix = self._prefix(scope, start)
+        return any(k.startswith(prefix) for k in list(self._inflight))
+
+    def close(self) -> None:
+        with self._lock:
+            pools, self._pools = list(self._pools.values()), {}
+        for pool in pools:
+            pool.shutdown(wait=False, cancel_futures=True)
 
     def failing(self, scope: str, start: datetime) -> list[str]:
         """Parts without an answer in their last attempt ("no data" is an answer: not worth a quick retry)."""
@@ -1491,6 +1529,7 @@ def fetch_borders(day: str | None, neighbors: list[str], force: bool = False) ->
             "physical_through": latest_timestamp(totals_phys),
             "lagging_borders": {n: t.isoformat() for n, t in sorted(border_through.items()) if newest - t > 2 * QH},
         }
+        result["updated"] = datetime.now(BERLIN).isoformat()
         result["kept"] = PARTS.kept("borders", start)
         result["methodology"] = (
             "Positive = import into DE-LU. Intraday-XB = total schedule (A09/A05) - day-ahead schedule (A09/A01). "
@@ -2868,7 +2907,8 @@ class BackgroundRefresher:
     up to STALE_MAX_SECONDS) and is retried at its next slot.
 
     When only some of a panel's ENTSO-E answers failed (see Parts), the job runs
-    again after RETRY_AFTER seconds and asks for the failed ones only.
+    again after RETRY_AFTER seconds and asks for the failed ones only. A run
+    waits PANEL_WAIT seconds for answers; when late ones have come, it runs again.
     """
 
     # (job, interval s); order within a lane is the run order.
@@ -2896,6 +2936,8 @@ class BackgroundRefresher:
     PANEL_OF: dict[str, str] = {}
     TICK_SECONDS = 5
     LANE_TICK = {"live": 1.0}
+    PANEL_WAIT = 8           # normal answers are there by then
+    LATE_WAIT = 20           # rebuild with the late answers so far, even if others are still missing
     RETRY_AFTER = (10, 20, 40)
     RETRY_MAX_PARTS = 12     # more failures than that: ENTSO-E is down, wait for the regular slot
 
@@ -2975,7 +3017,11 @@ class BackgroundRefresher:
             CACHE.amend(key, after, updated=before["updated"])
 
     def _plan_retry(self, name: str, now: float, cycle: float, tries: int) -> None:
-        failing = PARTS.failing(name, day_bounds(None)[0])
+        start = day_bounds(None)[0]
+        if PARTS.pending(name, start):   # not a try: only picks up what is on its way
+            self._retry[name] = (tries - 1, now, cycle)
+            return
+        failing = PARTS.failing(name, start)
         if failing and len(failing) <= self.RETRY_MAX_PARTS and tries < len(self.RETRY_AFTER):
             self._retry[name] = (tries, now + self.RETRY_AFTER[tries], cycle)
             LOG.info("refresh %s: no answer for %s, asking again in %d s", name, ", ".join(failing), self.RETRY_AFTER[tries])
@@ -2996,6 +3042,8 @@ class BackgroundRefresher:
             regular = last is None or now - last >= every
             if not regular and (retry is None or now < retry[1]):
                 continue
+            if not regular and now < retry[1] + self.LATE_WAIT and PARTS.pending(name, day_bounds(None)[0]):
+                continue
             self._retry.pop(name, None)
             if regular:
                 self._last_attempt[name] = now
@@ -3004,6 +3052,7 @@ class BackgroundRefresher:
                 cycle, tries = retry[2], retry[0] + 1
                 PARTS.reuse_since[name] = cycle
             started = time.monotonic()
+            PARTS.deadline[name] = started + self.PANEL_WAIT
             key = self.key_of(name, datetime.now(BERLIN).date())
             before, before_stored = CACHE.get_stale(key, STALE_MAX_SECONDS), CACHE.stored_at(key)
             try:
@@ -3018,6 +3067,7 @@ class BackgroundRefresher:
                 log_upstream(f"refresh {name}", e)
             finally:
                 PARTS.reuse_since.pop(name, None)
+                PARTS.deadline.pop(name, None)
             self._plan_retry(name, now + time.monotonic() - started, cycle, tries)
             ran.append(name)
         return ran
@@ -3039,6 +3089,7 @@ class BackgroundRefresher:
 
     def stop(self) -> None:
         self._stop.set()
+        PARTS.close()
         for t in self._threads:
             t.join(timeout=10)
         self._threads = []

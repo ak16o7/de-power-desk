@@ -7,6 +7,7 @@ the page is told how old it is. A rebuild with the same content keeps its stamp.
 """
 import asyncio
 import threading
+import time
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -29,13 +30,15 @@ def doc(start, end, value=100, psrs=("B16", "B18", "B19")):
 class Upstream:
     """entsoe_request with parts that can be switched off."""
     def __init__(self):
-        self.down, self.empty, self.calls, self.value = set(), set(), [], 100
+        self.down, self.empty, self.slow, self.calls, self.value = set(), set(), {}, [], 100
         self.lock = threading.Lock()
 
     def __call__(self, params, start, end):
         name = m.part_name(params)[1]
         with self.lock:
             self.calls.append(name)
+        if name in self.slow:
+            self.slow[name].wait(5)
         if name in self.down:
             raise RuntimeError("ENTSO-E API: uu-gateway-router/connectTimeout")
         if name in self.empty:
@@ -162,6 +165,32 @@ class RefresherTests(Base):
             self.assertEqual(self.up.calls, ["A11|AT>DE_LU"])
             self.assertEqual(r.run_once(now=1030.0), [])           # answered: no further retry
             self.assertEqual(r.run_once(now=1120.0), ["borders"])  # regular rhythm unchanged
+
+    def test_a_slow_answer_does_not_hold_up_the_panel(self):
+        r = self.refresher("borders")
+        r.PANEL_WAIT = 0.3
+        slow = "A11|AT>DE_LU"
+        net = lambda: {p["v"] for p in self.panel("borders")["series"]["Net Physical Import"]}
+        with patch.object(m, "DEFAULT_NEIGHBORS", ["FR", "AT"]):
+            r.run_once(now=1000.0)
+            self.assertEqual(net(), {0})
+            self.up.value, self.up.slow[slow] = 300, threading.Event()
+            self.later(120)
+            t = time.perf_counter()
+            r.run_once(now=1120.0)
+            self.assertLess(time.perf_counter() - t, 2)
+            self.assertEqual(net(), {-200})                         # built without it: AT import still 100
+            self.assertEqual(self.panel("borders")["kept"], [])     # on its way, not failed
+            self.assertEqual(r.run_once(now=1125.0), [])            # nothing new yet
+            self.up.calls.clear()
+            self.up.slow[slow].set()
+            while m.PARTS.pending("borders", self.start):
+                time.sleep(0.01)
+            self.later(10)
+            self.assertEqual(r.run_once(now=1130.0), ["borders"])
+            self.assertEqual((net(), self.up.calls), ({0}, []))     # the late answer is in, nothing asked twice
+            self.assertEqual(r.run_once(now=1150.0), [])
+        m.PARTS.close()
 
     def test_retries_stop_after_three(self):
         r = self.refresher("renewables")
