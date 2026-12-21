@@ -13,6 +13,7 @@ import statistics
 import threading
 import time
 import zipfile
+import zlib
 from collections import deque
 from contextlib import asynccontextmanager
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -35,7 +36,7 @@ from fastapi.staticfiles import StaticFiles
 from app import gapfill, ntp
 from app.quality import classify_notice, outage_breakdown, panel_quality
 
-VERSION = "5.10.9"
+VERSION = "5.11.0"
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 
@@ -77,7 +78,7 @@ API_KEY = os.getenv("ENTSOE_API_KEY", "").strip()
 HTTP_TIMEOUT = int(os.getenv("ENTSOE_HTTP_TIMEOUT", "35"))
 REFRESH_SECONDS = int(os.getenv("ENTSOE_REFRESH_SECONDS", "300"))
 CACHE_SECONDS = int(os.getenv("ENTSOE_CACHE_SECONDS", "240"))
-CACHE_MAX_ENTRIES = max(32, min(2048, int(os.getenv("ENTSOE_CACHE_MAX_ENTRIES", "256"))))
+CACHE_MAX_ENTRIES = max(32, min(2048, int(os.getenv("ENTSOE_CACHE_MAX_ENTRIES", "512"))))
 UPSTREAM_MAX_REQUESTS_PER_MINUTE = max(30, min(380, int(os.getenv("ENTSOE_MAX_REQUESTS_PER_MINUTE", "300"))))
 DASHBOARD_USERNAME = os.getenv("DASHBOARD_USERNAME", "").strip()
 DASHBOARD_PASSWORD = os.getenv("DASHBOARD_PASSWORD", "")
@@ -174,12 +175,26 @@ class TTLCache:
             now = time.time()
             self._purge_expired(now)
             if key not in self._d and len(self._d) >= self._max_entries:
-                # Evict the entry that expires first. The cache is a protection
-                # against upstream fan-out, not a historical database.
-                oldest = min(self._d, key=lambda k: self._d[k][0])
+                # Evict the entry that expires first, single documents before
+                # panels. The cache is a protection against upstream fan-out,
+                # not a historical database.
+                oldest = min(self._d, key=lambda k: (not k.startswith("part:"), self._d[k][0]))
                 self._d.pop(oldest, None)
             self._d[key] = (now + ttl, now if stored is None else stored, value)
         return value
+
+    def amend(self, key: str, value: Any, **changes: Any) -> None:
+        """Replace fields of a cached dict (a copy; expiry and age stay), unless it was replaced meanwhile."""
+        with self._lock:
+            item = self._d.get(key)
+            if item and item[2] is value:
+                self._d[key] = (item[0], item[1], {**value, **changes})
+
+    def values(self, prefix: str) -> list[Any]:
+        """Unexpired values whose key starts with prefix."""
+        now = time.time()
+        with self._lock:
+            return [v for k, (expires, _, v) in self._d.items() if k.startswith(prefix) and now < expires]
 
     def clear(self) -> None:
         with self._lock:
@@ -332,6 +347,112 @@ def entsoe_request(params: dict[str, Any], start: datetime, end: datetime) -> by
 
 
 FIXED_DOC_SECONDS = int(os.getenv("FIXED_DOC_SECONDS", "3600"))
+FIXED_KEEP_SECONDS = 24 * 3600        # a document that covers the day stays right all day
+STALE_MAX_SECONDS = int(os.getenv("STALE_MAX_SECONDS", "1800"))
+FORECAST_KEEP_SECONDS = 2 * 3600      # latest forecast (A18): two hours old still beats the 08:00 one
+NO_DATA = object()                    # ENTSO-E answered "No matching data found"
+# Panel (= refresher job) a document belongs to.
+PART_SCOPE = {"A75": "renewables", "A69": "renewables", "A65": "load", "A11": "borders", "A09": "borders",
+              "A77": "outages", "A80": "outages"}
+# A kept part is marked on the page once it is older than its normal rhythm explains.
+KEPT_SHOW_AFTER = {"renewables": 180, "load": 180, "borders": 300, "outages": 900}
+
+
+class Parts:
+    """Every ENTSO-E answer a panel is made of, with the time it was last good.
+
+    A panel needs up to 66 answers and ENTSO-E drops single ones (21.12.2026:
+    gateway connectTimeout, a few per hour to a few per minute). One dropped
+    answer used to discard the whole panel (borders every 4-10 min instead of
+    2, outages up to 31 min old) or to blank the latest forecast for a minute.
+    Now a failed part keeps its last good answer, only that part is asked again
+    after 10-40 s (BackgroundRefresher), and the panel says how old it is.
+
+    Kept for the running day only; the entries live in CACHE. After `keep`
+    seconds without a good answer the part counts as missing."""
+
+    def __init__(self) -> None:
+        self.reuse_since: dict[str, float] = {}   # scope -> only parts older than this are asked again (retry run)
+
+    @staticmethod
+    def _prefix(scope: str, start: datetime) -> str:
+        return f"part:{scope}:{start.isoformat()}:"
+
+    def get(self, scope: str, part: str, start: datetime, end: datetime, fetch, *, ttl=0, keep: int = STALE_MAX_SECONDS,
+            ok=None, sticky: bool = True) -> Any:
+        """fetch() or, if it fails, the last good value.
+
+        ttl: seconds (or a function of the value) a good value is reused without asking.
+        ok(value): False marks a returned value as failed (outage pages report errors in their result).
+        sticky: a part that was there cannot be gone, so "no data" after a good value counts as a failure."""
+        key = self._prefix(scope, start) + part
+        now = time.time()
+        live = start <= datetime.fromtimestamp(now, UTC) < end
+        entry = CACHE.get(key)
+        if entry and entry["ok_at"] is not None:
+            since = self.reuse_since.get(scope) if live else None
+            if now < entry["fresh_until"] or (since is not None and entry["failed_at"] is None and entry["ok_at"] >= since):
+                return self._value(entry)
+        try:
+            value = fetch()
+            failure = None if ok is None or ok(value) else "error"
+        except LookupError:
+            value = NO_DATA
+            failure = "no_data" if sticky and entry and entry["ok_at"] is not None and entry["value"] is not NO_DATA else None
+        except Exception as e:
+            value, failure = e, "error"
+        now = time.time()
+        if failure is None:
+            fresh = 0 if value is NO_DATA else ttl(value) if callable(ttl) else ttl
+            entry = {"part": part, "value": value, "ok_at": now, "fresh_until": now + fresh, "failed_at": None, "why": None,
+                     "final": callable(ttl) and fresh > 0}
+            hold = max(keep, fresh) if live else fresh
+            if hold > 0:
+                CACHE.set(key, entry, hold)
+            return self._value(entry)
+        if live and entry and entry["ok_at"] is not None:
+            entry.update(failed_at=now, why=failure)
+            return self._value(entry)
+        if live:
+            CACHE.set(key, {"part": part, "value": None, "ok_at": None, "fresh_until": 0.0, "failed_at": now, "why": failure, "final": False}, 300)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    @staticmethod
+    def _value(entry: dict[str, Any]) -> Any:
+        if entry["value"] is NO_DATA:
+            raise LookupError("No matching data found")
+        return entry["value"]
+
+    def failing(self, scope: str, start: datetime) -> list[str]:
+        """Parts without an answer in their last attempt ("no data" is an answer: not worth a quick retry)."""
+        return sorted(e["part"] for e in CACHE.values(self._prefix(scope, start)) if e["failed_at"] is not None and e["why"] == "error")
+
+    def kept(self, scope: str, start: datetime) -> list[dict[str, Any]]:
+        """What the page has to mark: parts shown with an older answer (since = its time) or missing (since = None).
+        Documents that no longer change are right at any age and stay unmarked."""
+        now, out = time.time(), []
+        for e in CACHE.values(self._prefix(scope, start)):
+            if e["failed_at"] is None or e["final"] or (e["ok_at"] is not None and now - e["ok_at"] < KEPT_SHOW_AFTER.get(scope, 180)):
+                continue
+            out.append({"part": e["part"], "why": e["why"],
+                        "since": datetime.fromtimestamp(e["ok_at"], BERLIN).isoformat(timespec="seconds") if e["ok_at"] is not None else None})
+        return sorted(out, key=lambda x: x["part"])
+
+
+PARTS = Parts()
+
+
+def part_name(params: dict[str, Any]) -> tuple[str, str]:
+    """(panel, readable name) of an ENTSO-E document: A69/A18, A11|FR>DE_LU, A09/A05|DE_LU>FR."""
+    doc = params["documentType"]
+    kind = params.get("processType") or params.get("contract_MarketAgreement.Type")
+    name = f"{doc}/{kind}" if kind else doc
+    if "out_Domain" in params:
+        code = {eic: area for area, eic in AREAS.items()}
+        name += f"|{code.get(params['out_Domain'], params['out_Domain'])}>{code.get(params['in_Domain'], params['in_Domain'])}"
+    return PART_SCOPE.get(doc, doc), name
 
 
 def covers_day(content: bytes, start: datetime, end: datetime) -> bool:
@@ -346,36 +467,25 @@ def covers_day(content: bytes, start: datetime, end: datetime) -> bool:
     return bool(ends) and all(v >= end for v in ends.values()) and all(v <= start for v in first.values())
 
 
+def entsoe_live(params: dict[str, Any], start: datetime, end: datetime, ttl=0, keep: int = STALE_MAX_SECONDS) -> bytes:
+    """A document that moves during the day (actuals, latest forecast, physical
+    flows): asked every run; if ENTSO-E does not answer, its last good version."""
+    scope, part = part_name(params)
+    return PARTS.get(scope, part, start, end, lambda: entsoe_request(params, start, end), ttl=ttl, keep=keep)
+
+
 def entsoe_fixed(params: dict[str, Any], start: datetime, end: datetime) -> bytes:
     """ENTSO-E documents that no longer change once the whole day is out: the
     day-ahead forecasts (A69 A01, A65 A01, fixed since the evening before),
     the 08:00 intraday snapshot (A40) and the day-ahead schedules (A09 A01).
-    Once a document covers the whole day it is kept FIXED_DOC_SECONDS (1 h; a
-    rare late correction still arrives within the hour) instead of being
+    Once a document covers the whole day it is reused for FIXED_DOC_SECONDS
+    (1 h; a rare late correction still arrives within the hour) instead of being
     fetched again every 2 or 5 minutes. Until then it is fetched every time."""
-    key = "fixed:" + json.dumps(params, sort_keys=True) + f":{start.isoformat()}:{end.isoformat()}"
-    hit = CACHE.get(key)
-    if hit is not None:
-        return hit
-    content = entsoe_request(params, start, end)
-    if covers_day(content, start, end):
-        CACHE.set(key, content, FIXED_DOC_SECONDS)
-    return content
+    return entsoe_live(params, start, end, keep=FIXED_KEEP_SECONDS,
+                       ttl=lambda content: FIXED_DOC_SECONDS if covers_day(content, start, end) else 0)
 
 
 TOTAL_SCHEDULE_SECONDS = int(os.getenv("REFRESH_TOTAL_SCHEDULE_SECONDS", "180"))
-
-
-def entsoe_recent(params: dict[str, Any], start: datetime, end: datetime, ttl: int) -> bytes:
-    """A document that changes during the day but not every few minutes,
-    reused for ttl seconds. With the border job every 2 min and ttl 180 s the
-    total schedules (A09 A05) are fetched on every other run (an answer up to
-    60 s late still expires in time), the physical flows on every run."""
-    key = "recent:" + json.dumps(params, sort_keys=True) + f":{start.isoformat()}:{end.isoformat()}"
-    hit = CACHE.get(key)
-    if hit is not None:
-        return hit
-    return CACHE.set(key, entsoe_request(params, start, end), ttl)
 
 
 def parse_timeseries(content: bytes) -> list[dict[str, Any]]:
@@ -765,9 +875,6 @@ def ttl_for(d: Date, base: int) -> int:
     return max(base, PAST_DAY_CACHE_SECONDS) if d < datetime.now(BERLIN).date() else base
 
 
-STALE_MAX_SECONDS = int(os.getenv("STALE_MAX_SECONDS", "1800"))
-
-
 def cache_key(panel: str, d: Date, neighbors: list[str] | None = None) -> str:
     """Single source of truth for panel cache keys (fetch functions + refresher)."""
     key = f"{panel}:v5:{d.isoformat()}"
@@ -946,7 +1053,7 @@ def fetch_renewables(day: str | None, force: bool = False) -> dict[str, Any]:
         try:
             params = {"documentType": "A69", "processType": process_type, "in_Domain": AREAS["DE"]}
             # A01 and A40 are fixed snapshots; A18 is the moving latest forecast.
-            content = (entsoe_request if process_type == "A18" else entsoe_fixed)(params, start, end)
+            content = entsoe_live(params, start, end, keep=FORECAST_KEEP_SECONDS) if process_type == "A18" else entsoe_fixed(params, start, end)
             return parse_timeseries(content)
         except LookupError:
             return []
@@ -957,7 +1064,7 @@ def fetch_renewables(day: str | None, force: bool = False) -> dict[str, Any]:
     def actuals() -> list[dict[str, Any]]:
         # Actuals do not exist yet for tomorrow; forecasts alone are still useful.
         try:
-            return parse_timeseries(entsoe_request(
+            return parse_timeseries(entsoe_live(
                 {"documentType": "A75", "processType": "A16", "in_Domain": AREAS["DE"]}, start, end))
         except LookupError:
             return []
@@ -1113,6 +1220,7 @@ def fetch_renewables(day: str | None, force: bool = False) -> dict[str, Any]:
         }
         payload["freshness"] = {"actual_through": latest_timestamp(res_actual), "filled_through": latest_timestamp(res_fill)}
         payload["gapfill"] = gap
+        payload["kept"] = PARTS.kept("renewables", start)
         return payload
 
     return cached(key, ttl_for(d, CACHE_SECONDS), force, work)
@@ -1124,7 +1232,7 @@ def fetch_load(day: str | None, force: bool = False) -> dict[str, Any]:
 
     def load_actual() -> dict[datetime, float]:
         try:
-            return series(parse_timeseries(entsoe_request(
+            return series(parse_timeseries(entsoe_live(
                 {"documentType": "A65", "processType": "A16", "outBiddingZone_Domain": AREAS["DE"]}, start, end)))
         except LookupError:
             return {}
@@ -1207,6 +1315,7 @@ def fetch_load(day: str | None, force: bool = False) -> dict[str, Any]:
             "freshness": {"actual_through": latest_timestamp(actual), "residual_through": latest_timestamp(residual_actual),
                           "filled_through": latest_timestamp(residual_fill)},
             "gapfill": gap,
+            "kept": PARTS.kept("load", start),
         }
 
     return cached(key, ttl_for(d, CACHE_SECONDS), force, work)
@@ -1217,14 +1326,14 @@ def _one_flow(doc_type: str, source: str, dest: str, start: datetime, end: datet
     if contract:
         params["contract_MarketAgreement.Type"] = contract
     try:
-        # Day-ahead schedules (A09 A01) are fixed the day before; total
-        # schedules (A09 A05) every 4 min; physical flows (A11) every run.
+        # Day-ahead schedules (A09 A01) are fixed the day before; physical flows
+        # (A11) every run; total schedules (A09 A05) every other run: with the
+        # border job every 2 min and 180 s, an answer up to 60 s late still
+        # expires in time.
         if (doc_type, contract) == ("A09", "A01"):
             content = entsoe_fixed(params, start, end)
-        elif (doc_type, contract) == ("A09", "A05"):
-            content = entsoe_recent(params, start, end, TOTAL_SCHEDULE_SECONDS)
         else:
-            content = entsoe_request(params, start, end)
+            content = entsoe_live(params, start, end, ttl=TOTAL_SCHEDULE_SECONDS if contract == "A05" else 0)
         values = flow_series(parse_timeseries(content))
         return values, "ok" if values else "empty"
     except LookupError:
@@ -1382,6 +1491,7 @@ def fetch_borders(day: str | None, neighbors: list[str], force: bool = False) ->
             "physical_through": latest_timestamp(totals_phys),
             "lagging_borders": {n: t.isoformat() for n, t in sorted(border_through.items()) if newest - t > 2 * QH},
         }
+        result["kept"] = PARTS.kept("borders", start)
         result["methodology"] = (
             "Positive = import into DE-LU. Intraday-XB = total schedule (A09/A05) - day-ahead schedule (A09/A01). "
             "Physical - total schedule: commercial schedules exclude remedial actions (redispatch/countertrading), "
@@ -1562,7 +1672,11 @@ def fetch_outages(day: str | None, force: bool = False) -> dict[str, Any]:
         source_status: dict[str, dict[str, str]] = {z: {"A77": "pending", "A80": "pending"} for z in zones}
         page_counts: dict[str, dict[str, int]] = {z: {"A77": 0, "A80": 0} for z in zones}
         with ThreadPoolExecutor(max_workers=8) as pool:
-            futs = {pool.submit(_fetch_outage_pages, z, doc, qstart, end): (z, doc) for z in zones for doc in ("A80", "A77")}
+            # A zone's notices are kept or replaced as a whole, never page by page.
+            def notices(z: str, doc: str):
+                return PARTS.get("outages", f"{doc}|{z}", start, end, lambda: _fetch_outage_pages(z, doc, qstart, end),
+                                 ok=lambda r: r[1] in OK_STATES)
+            futs = {pool.submit(notices, z, doc): (z, doc) for z in zones for doc in ("A80", "A77")}
             for fut in as_completed(futs):
                 z, doc = futs[fut]
                 rows, status, pages = fut.result()
@@ -1735,7 +1849,7 @@ def fetch_outages(day: str | None, force: bool = False) -> dict[str, Any]:
                 "changes": change_windows(total_series, ref) if complete else {"d15_mw": None, "d30_mw": None, "d60_mw": None},
             },
             "source_status": source_status, "selected_source": selected_source,
-            "page_counts": page_counts, "errors": errors, "no_data": no_data,
+            "page_counts": page_counts, "errors": errors, "no_data": no_data, "kept": PARTS.kept("outages", start),
             "methodology": "A80 unit notices are primary. A77 plant notices are added only for production units without any A80 notice in the window, so plant-only reporters (wind parks, many CCGTs) are included without double counting. Overlapping notices for one resource contribute their maximum. Change vs 24h uses today's knowledge of both times; 'recent' uses the document's publication timestamp.",
         }
 
@@ -2752,6 +2866,9 @@ class BackgroundRefresher:
     renewables and load (6 ENTSO-E calls, every 2 min) the second, borders and
     outages the third. A failed job keeps the previous value (served stale for
     up to STALE_MAX_SECONDS) and is retried at its next slot.
+
+    When only some of a panel's ENTSO-E answers failed (see Parts), the job runs
+    again after RETRY_AFTER seconds and asks for the failed ones only.
     """
 
     # (job, interval s); order within a lane is the run order.
@@ -2779,11 +2896,14 @@ class BackgroundRefresher:
     PANEL_OF: dict[str, str] = {}
     TICK_SECONDS = 5
     LANE_TICK = {"live": 1.0}
+    RETRY_AFTER = (10, 20, 40)
+    RETRY_MAX_PARTS = 12     # more failures than that: ENTSO-E is down, wait for the regular slot
 
     def __init__(self) -> None:
         self._threads: list[threading.Thread] = []
         self._stop = threading.Event()
         self._last_attempt: dict[str, float] = {}
+        self._retry: dict[str, tuple[int, float, float]] = {}   # job -> (tries so far, due at, start of the regular run)
         self.last_ok: dict[str, str] = {}
         self.last_error: dict[str, str] = {}
 
@@ -2821,6 +2941,8 @@ class BackgroundRefresher:
         after = CACHE.get_stale(key, STALE_MAX_SECONDS)
         if before is None or after is None or after is before:
             return
+        if before.get("kept"):   # already lived on older answers: not twice
+            return
         panel = self.PANEL_OF.get(name, name)
         old_q = panel_quality(panel, before)["state"]
         new_q = panel_quality(panel, after)["state"]
@@ -2828,6 +2950,35 @@ class BackgroundRefresher:
             CACHE.set(key, before, 60, stored=before_stored)
             self.last_error[name] = f"kept previous {old_q} result; new result was {new_q}"
             LOG.warning("refresh %s: new result %s, keeping previous %s result", name, new_q, old_q)
+
+    @staticmethod
+    def _content(panel: str, value: dict[str, Any], at: datetime) -> tuple[Any, ...]:
+        """What the page shows, without the clock times that change on every run."""
+        body = {k: v for k, v in value.items() if k != "updated"}
+        if panel == "outages" and isinstance(body.get("kpi"), dict):
+            body["kpi"] = {k: v for k, v in body["kpi"].items() if k not in ("as_of", "compare_to")}
+        return body, staleness(panel, value, at).get("stale")
+
+    def _keep_stamp_if_unchanged(self, name: str, key: str, before: Any) -> None:
+        """The page downloads a panel when its `updated` changes. A rebuild with
+        the same content keeps the old stamp (measured 21.12.2026: about half of
+        the rebuilds); when it was last checked is in `last_ok`."""
+        after = CACHE.get_stale(key, STALE_MAX_SECONDS)
+        if not isinstance(before, dict) or not isinstance(after, dict) or after is before:
+            return
+        try:
+            built = parse_dt(before["updated"]).astimezone(BERLIN)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return
+        panel = self.PANEL_OF.get(name, name)
+        if self._content(panel, before, built) == self._content(panel, after, datetime.now(BERLIN)):
+            CACHE.amend(key, after, updated=before["updated"])
+
+    def _plan_retry(self, name: str, now: float, cycle: float, tries: int) -> None:
+        failing = PARTS.failing(name, day_bounds(None)[0])
+        if failing and len(failing) <= self.RETRY_MAX_PARTS and tries < len(self.RETRY_AFTER):
+            self._retry[name] = (tries, now + self.RETRY_AFTER[tries], cycle)
+            LOG.info("refresh %s: no answer for %s, asking again in %d s", name, ", ".join(failing), self.RETRY_AFTER[tries])
 
     def manages(self, key: str) -> bool:
         return self.running and key in self.keys_for(datetime.now(BERLIN).date())
@@ -2841,10 +2992,17 @@ class BackgroundRefresher:
                 continue
             if self._stop.is_set():
                 break
-            last = self._last_attempt.get(name)
-            if last is not None and now - last < every:
+            last, retry = self._last_attempt.get(name), self._retry.get(name)
+            regular = last is None or now - last >= every
+            if not regular and (retry is None or now < retry[1]):
                 continue
-            self._last_attempt[name] = now
+            self._retry.pop(name, None)
+            if regular:
+                self._last_attempt[name] = now
+                cycle, tries = time.time(), 0
+            else:   # answers of this cycle are reused, only the failed ones are asked again
+                cycle, tries = retry[2], retry[0] + 1
+                PARTS.reuse_since[name] = cycle
             started = time.monotonic()
             key = self.key_of(name, datetime.now(BERLIN).date())
             before, before_stored = CACHE.get_stale(key, STALE_MAX_SECONDS), CACHE.stored_at(key)
@@ -2853,10 +3011,14 @@ class BackgroundRefresher:
                 self.last_ok[name] = datetime.now(BERLIN).isoformat(timespec="seconds")
                 self.last_error.pop(name, None)
                 self._keep_better_previous(name, key, before, before_stored)
+                self._keep_stamp_if_unchanged(name, key, before)
                 LOG.debug("refresh %s done in %.1fs", name, time.monotonic() - started)
             except Exception as e:  # never let one panel stop the loop
                 self.last_error[name] = f"{type(e).__name__}: {mask_secret(str(e))[:200]}"
                 log_upstream(f"refresh {name}", e)
+            finally:
+                PARTS.reuse_since.pop(name, None)
+            self._plan_retry(name, now + time.monotonic() - started, cycle, tries)
             ran.append(name)
         return ran
 
@@ -3016,7 +3178,21 @@ def api_freshness():
         panels[name] = value.get("updated") if isinstance(value, dict) else None
     live = CACHE.get_stale(NRV_LIVE_KEY, 300)
     return {"date": d.isoformat(), "background": REFRESHER.running, "panels": panels,
+            "checked": {n: REFRESHER.last_ok.get(n) for n in panels},   # last run, also when nothing had changed
+            "mark": f"{zlib.crc32(json.dumps([d.isoformat(), panels]).encode()):08x}",
             "live": live.get("updated") if isinstance(live, dict) else None}
+
+
+@app.get("/api/watch")
+async def api_watch(after: str | None = None):
+    """/api/freshness as a long poll: answers as soon as a panel has new content
+    (its mark differs from ?after), at the latest after 25 s."""
+    deadline = time.monotonic() + LIVE_WAIT_SECONDS
+    while True:
+        state = api_freshness()
+        if after is None or state["mark"] != after or not state["background"] or time.monotonic() >= deadline:
+            return state
+        await asyncio.sleep(0.5)
 
 
 # Official "through" timestamp per panel whose age decides "stale" (v5.9).

@@ -22,9 +22,12 @@
     loading: ['lädt…', 'loading…'], asOf: ['Stand {t}', 'As of {t}'], errorIn: ['Fehler: {p}', 'Error: {p}'],
     incompleteIn: ['{p} unvollständig', '{p} incomplete'],
     incompleteInfo: ['Mindestens eine Quelle ist unvollständig; Details stehen im jeweiligen Panel.', 'At least one source is incomplete; see the panel for details.'],
-    allComplete: ['Alle Quellen vollständig', 'All sources complete'], liveNext: ['Live: nächste Prüfung in {s} s', 'Live: next check in {s} s'],
+    allComplete: ['Alle Quellen vollständig', 'All sources complete'], liveNext: ['Live: Neues erscheint sofort', 'Live: new data appears at once'],
     nextUpdate: ['Nächstes Update in {s} s', 'Next update in {s} s'], liveOff: ['Live aus', 'Live off'],
     themeLight: ['Helles Design', 'Light theme'], themeDark: ['Dunkles Design', 'Dark theme'], ntpActive: ['netztransparenz.de aktiv', 'netztransparenz.de active'],
+    // v5.11: ENTSO-E did not answer for one part; its last values stay
+    keptAt: ['{p} Stand {t}', '{p} as of {t}'], keptMissing: ['{p} fehlt', '{p} missing'],
+    keptInfo: ['ENTSO-E antwortet dafür gerade nicht. Der letzte Stand bleibt stehen, die Abfrage läuft weiter.', 'ENTSO-E is not answering for this right now. The last values stay, and the desk keeps asking.'],
     noData: ['Keine Daten für diese Auswahl veröffentlicht.', 'No data published for this selection.'], toggleKey: ['ein-/ausblenden', 'show / hide'],
     // v5.9: stale official actuals and the control-area bridge
     staleIn: ['Ist-Daten veraltet: {p}', 'Actuals stale: {p}'],
@@ -150,6 +153,12 @@
     de: { renewables: 'EE', load: 'Last', borders: 'Grenzen', outages: 'Kraftwerke', balancing: 'Systembilanz' },
     en: { renewables: 'RES', load: 'Load', borders: 'Borders', outages: 'Plants', balancing: 'System balance' },
   };
+  // Parts of a panel as the server names them (document, then border or zone).
+  const PART_NAMES = {
+    'A75/A16': ['EE Ist', 'RES actual'], 'A69/A18': ['Aktuelle Prognose', 'Latest forecast'], 'A69/A40': ['Intraday-Prognose', 'Intraday forecast'],
+    'A69/A01': ['Day-Ahead-Prognose', 'Day-ahead forecast'], 'A65/A16': ['Last Ist', 'Load actual'], 'A65/A01': ['Last-Prognose', 'Load forecast'],
+    A11: ['Flüsse', 'Flows'], 'A09/A05': ['Fahrpläne', 'Schedules'], 'A09/A01': ['DA-Fahrpläne', 'DA schedules'], A80: ['Kraftwerke', 'Plants'], A77: ['Kraftwerke', 'Plants'],
+  };
   const state = { data: {}, errors: {}, hidden: {}, zoom: {}, resTech: 'RES', timer: null, countdown: REFRESH_S, due: 0, followToday: true, loading: false };
 
   // ---------- formatting ----------
@@ -183,6 +192,26 @@
     return live && Number.isFinite(end)
       ? `MTU ${hhmm(iso)} <span class="muted age" data-end="${end}" title="${tr('minAgoTitle')}">${ageText(end)}</span>`
       : `MTU ${hhmm(iso)}`;
+  };
+  // Parts shown with an older answer: one text per kind, borders and zones listed, oldest time.
+  function keptTexts(kept) {
+    const groups = {};
+    (kept || []).forEach((k) => {
+      const [doc, where] = k.part.split('|');
+      const g = (groups[`${(PART_NAMES[doc] || [doc, doc])[lang() === 'en' ? 1 : 0]}${k.since ? '' : '|missing'}`] ||= { where: new Set(), since: k.since });
+      if (where) g.where.add(where.split('>').filter((a) => a !== 'DE_LU' || !where.includes('>')).map((a) => BORDER_NAMES[a] || ZONE_NAMES[a] || a).join(''));
+      if (k.since && k.since < g.since) g.since = k.since;
+    });
+    return Object.entries(groups).map(([label, g]) => {
+      const p = [label.split('|')[0], [...g.where].join(', ')].filter(Boolean).join(' ');
+      return g.since ? tr('keptAt', { p, t: hhmm(g.since) }) : tr('keptMissing', { p });
+    });
+  }
+  const keptFlag = (kept) => keptTexts(kept).map((t) => `<span class="flag" title="${esc(tr('keptInfo'))}">⚠ ${esc(t)}</span>`).join('');
+  // Unchanged content is not downloaded again; the server says when it last checked.
+  const checkedAt = (name, iso) => {
+    const c = isLive() ? state.checked?.[name] : null;
+    return c && (!iso || Date.parse(c) > Date.parse(iso)) ? c : iso;
   };
   const refreshAges = () => document.querySelectorAll('.age[data-end]').forEach((el) => { el.textContent = ageText(Number(el.dataset.end)); });
   const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -773,7 +802,7 @@
     setSig('sigRes', {
       value: approx(k.estimated) + mw(k.res_error_mw),
       sub: `Solar <b>${sgn(tech.Solar)}</b> · On <b>${sgn(tech['Wind Onshore'])}</b> · Off <b>${sgn(tech['Wind Offshore'])}</b><br>${tr('vsId')}: <b>${sgn(k.res_error_id_mw)}</b> MW`,
-      foot: `<span>${mtu(k.as_of)}</span>${estFlag}<span title="${tr('avg1hTitle')}">${tr('avg1h')} ${sgn(k.res_error_1h_mw)} MW</span><span>${tr('avgDay')} ${sgn(k.day_avg_error_mw)} MW</span>${deltas(k.changes)}`,
+      foot: `<span>${mtu(k.as_of)}</span>${estFlag}<span title="${tr('avg1hTitle')}">${tr('avg1h')} ${sgn(k.res_error_1h_mw)} MW</span><span>${tr('avgDay')} ${sgn(k.day_avg_error_mw)} MW</span>${deltas(k.changes)}${keptFlag(d.kept?.filter((x) => x.part !== 'A69/A18'))}`,
       tag: dir(k.res_error_mw, 300, 'bear'),
     });
     const hasFwd = isNum(k.next4h_revision_avg_mw);
@@ -781,7 +810,7 @@
       value: hasFwd ? mw(k.next4h_revision_avg_mw) : '—',
       sub: hasFwd ? `${tr('range')} <b>${sgn(k.next4h_revision_min_mw)}</b> ${tr('to')} <b>${sgn(k.next4h_revision_max_mw)}</b> MW<br>${tr('restOfDay')} <b>${sgn(k.rest_of_day_revision_avg_mw)}</b> MW`
         : tr('revNone'),
-      foot: hasFwd ? `<span>${hhmm(k.next4h_window_start)}–${hhmm(k.next4h_window_end)}</span><span>${tr('latestMinusDa')}</span>` : `<span>${tr('latestMinusDa')}</span>`,
+      foot: `${hasFwd ? `<span>${hhmm(k.next4h_window_start)}–${hhmm(k.next4h_window_end)}</span>` : ''}<span>${tr('latestMinusDa')}</span>${keptFlag(d.kept?.filter((x) => x.part === 'A69/A18'))}`,
       tag: dir(k.next4h_revision_avg_mw, 300, 'bear'),
     });
 
@@ -831,7 +860,7 @@
     setSig('sigResid', {
       value: approx(k.estimated) + mw(k.residual_surprise_mw),
       sub: `${tr('residualLoad')} <b>${fmt(k.residual_load_mw)}</b> MW<br>${tr('loadActMinusDa')} <b>${sgn(k.load_error_mw)}</b> MW`,
-      foot: `<span>${mtu(k.surprise_as_of)}</span>${estFlag}<span>${tr('avg1h')} ${sgn(k.residual_surprise_1h_mw)} MW</span><span>${tr('avgDay')} ${sgn(k.day_avg_surprise_mw)} MW</span>`,
+      foot: `<span>${mtu(k.surprise_as_of)}</span>${estFlag}<span>${tr('avg1h')} ${sgn(k.residual_surprise_1h_mw)} MW</span><span>${tr('avgDay')} ${sgn(k.day_avg_surprise_mw)} MW</span>${keptFlag(d.kept)}`,
       tag: dir(k.residual_surprise_mw, 500, 'bull'),
     });
     // Colour = quantity (Last / Residuallast), dash = Ist / Day-Ahead.
@@ -873,7 +902,7 @@
     setSig('sigFlow', {
       value: mw(k.net_import_mw),
       sub: `Intraday <b>${sgn(k.intraday_xb_mw)}</b> · ${tr('physMinusSched')} <b>${sgn(k.unscheduled_mw)}</b><br>${tr('daSched')} <b>${sgn(k.da_schedule_mw)}</b> MW`,
-      foot: `<span>${mtu(k.as_of)}</span><span>${tr('bordersN', { n: cov.physical_series ?? 0, m: cov.expected ?? 0 })}</span>${lagB.length && d.freshness?.stale ? `<span class="flag" title="${esc(tr('bordersLag', { b: lagB.join(', ') }))}">⚠ ${esc(lagB.join(', '))}</span>` : ''}${flags.length ? `<span class="flag">⚠ ${flags.map((f) => BORDER_NAMES[f.border] || f.border).join(', ')} 0 MW</span>` : ''}`,
+      foot: `<span>${mtu(k.as_of)}</span><span>${tr('bordersN', { n: cov.physical_series ?? 0, m: cov.expected ?? 0 })}</span>${lagB.length && d.freshness?.stale ? `<span class="flag" title="${esc(tr('bordersLag', { b: lagB.join(', ') }))}">⚠ ${esc(lagB.join(', '))}</span>` : ''}${flags.length ? `<span class="flag">⚠ ${flags.map((f) => BORDER_NAMES[f.border] || f.border).join(', ')} 0 MW</span>` : ''}${keptFlag(d.kept)}`,
       tag: null,
     });
     const sel = $('flowBorder');
@@ -909,7 +938,7 @@
     setSig('sigOut', {
       value: mw(de.unavailable_mw, false),
       sub: `${tr('ofWhichUnplanned')} <b>${fmt(de.forced_mw)}</b> MW<br>Δ 24 h <b>${sgn(de.delta_24h_mw)}</b> · ${tr('unplannedDelta')} <b>${sgn(de.forced_delta_24h_mw)}</b>`,
-      foot: `<span>${tr('asOf', { t: hhmm(k.as_of) })}</span><span>${tr('newChanged', { n: k.recent_notices ?? 0, m: k.recent_forced_notices ?? 0 })}</span>${de.complete === false ? `<span class="flag">${tr('incompleteFlag')}</span>` : ''}`,
+      foot: `<span id="outAsOf">${tr('asOf', { t: hhmm(checkedAt('outages', k.as_of)) })}</span><span>${tr('newChanged', { n: k.recent_notices ?? 0, m: k.recent_forced_notices ?? 0 })}</span>${de.complete === false ? `<span class="flag">${tr('incompleteFlag')}</span>` : ''}${keptFlag(d.kept)}`,
       tag: dir(de.delta_24h_mw, 300, 'bull'),
     });
     const zoneOrder = ['DE_LU', 'FR', 'NL', 'BE'];
@@ -1155,8 +1184,7 @@
   }
 
   const PANELS = Object.keys(RENDER);
-  // The poll only reads the server's cache (a few bytes); panels are only
-  // downloaded when they changed. 15 s: new data shows within 15 s of the server having it.
+  // How often tick() makes sure the watch loop runs (watch(): long poll, new data shows at once).
   const FRESHNESS_POLL_S = 15;
 
   // Live box in the system balance panel (today only): the minute NRV of the
@@ -1293,8 +1321,9 @@
   function updateStatus() {
     const failed = Object.keys(state.errors);
     const partial = PANELS.filter((n) => state.data[n]?.quality?.state === 'partial');
-    // Last time the server rebuilt any panel; per-tile "min alt" shows data age.
-    const built = PANELS.map((n) => Date.parse(state.data[n]?.updated)).filter(Number.isFinite);
+    // Last time the server checked any panel; per-tile "min alt" shows data age.
+    const built = PANELS.map((n) => Date.parse(checkedAt(n, state.data[n]?.updated))).filter(Number.isFinite);
+    if ($('outAsOf')) $('outAsOf').textContent = tr('asOf', { t: hhmm(checkedAt('outages', state.data.outages?.kpi?.as_of)) });
     const stamp = tr('asOf', { t: built.length ? hhmm(new Date(Math.max(...built)).toISOString()) : '—' });
     const names = (list) => list.map((n) => PANEL_NAMES[lang()][n] || n).join(', ');
     // v5.9: "complete" says the series exist, not that they are current.
@@ -1312,10 +1341,11 @@
         ? tr('bordersLag', { b: Object.keys(state.data.borders.freshness.lagging_borders).map((b) => BORDER_NAMES[b] || b).join(', ') }) : ''].filter(Boolean).join(' · ');
     // Stale first: "Kraftwerke unvollständig" is the normal state of the
     // outage panel and would otherwise hide a five-hour-old tile.
-    const warnText = [stale.length ? staleText() : '', partial.length ? tr('incompleteIn', { p: names(partial) }) : ''].filter(Boolean).join(' · ');
-    const warnInfo = [stale.length ? staleInfo() : '', partial.length ? tr('incompleteInfo') : ''].filter(Boolean).join(' · ');
+    const kept = keptTexts(PANELS.flatMap((n) => state.data[n]?.kept || []));
+    const warnText = [stale.length ? staleText() : '', kept.length ? kept[0] + (kept.length > 1 ? ` +${kept.length - 1}` : '') : '', partial.length ? tr('incompleteIn', { p: names(partial) }) : ''].filter(Boolean).join(' · ');
+    const warnInfo = [stale.length ? staleInfo() : '', kept.length ? `${kept.join(', ')}. ${tr('keptInfo')}` : '', partial.length ? tr('incompleteInfo') : ''].filter(Boolean).join(' · ');
     if (failed.length) setStatus('bad', stamp, tr('errorIn', { p: names(failed) }), `${names(failed)}: ${state.errors[failed[0]]}`);
-    else if (stale.length || partial.length) setStatus('warn', stamp, warnText, warnInfo);
+    else if (stale.length || kept.length || partial.length) setStatus('warn', stamp, warnText, warnInfo);
     else setStatus('ok', stamp, '', tr('allComplete'));
   }
 
@@ -1327,6 +1357,7 @@
     setStatus('warn', tr('loading'), '');
     $('refresh').classList.add('spinning');
     loadLive();   // long-poll loop, runs on its own
+    watch();      // so does this one
     await loadPanels();
     state.loading = false;
     $('refresh').classList.remove('spinning');
@@ -1335,24 +1366,52 @@
     if (state.reload) loadAll();
   }
 
-  // With the server-side refresher, poll a tiny endpoint and re-download only
-  // the panels the server has rebuilt. Without it, fall back to full reloads.
-  async function pollFreshness() {
+  // Re-download only the panels whose content changed on the server.
+  async function applyFreshness(f) {
+    state.background = !!f.background;
+    state.mark = f.mark;
+    if (f.date !== ($('day').value || todayBerlin())) return loadAll();
+    state.checked = f.checked;
+    const changed = PANELS.filter((n) => f.panels?.[n] && (f.panels[n] !== state.data[n]?.updated || state.errors[n]));
+    if (changed.length) {
+      state.loading = true;
+      $('refresh').classList.add('spinning');
+      await loadPanels(changed);
+      state.loading = false;
+      $('refresh').classList.remove('spinning');
+    }
+    updateStatus();
+    if (state.reload) loadAll();   // another day was picked meanwhile
+  }
+
+  // The page waits on /api/watch?after=<mark> (long poll): the server answers as
+  // soon as a panel has new content, else after 25 s. One loop per page; it stops
+  // while the tab is hidden, another day is shown or live is off, and tick()
+  // starts it again. Without the server-side refresher tick() reloads everything instead.
+  const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+  async function watch() {
+    if (state.watching) return;
+    state.watching = true;
     try {
-      const f = await getJSON('/api/freshness', 20000);
-      state.background = !!f.background;
-      if (f.date !== ($('day').value || todayBerlin())) return loadAll();
-      const changed = PANELS.filter((n) => f.panels?.[n] && f.panels[n] !== state.data[n]?.updated);
-      if (changed.length) {
-        state.loading = true;
-        $('refresh').classList.add('spinning');
-        await loadPanels(changed);
-        state.loading = false;
-        $('refresh').classList.remove('spinning');
+      while (state.background !== false && $('auto').checked && isLive() && document.visibilityState === 'visible') {
+        while (state.loading) await sleep(250);
+        // Back from the background (catchUp): ask without waiting for a change.
+        const wait = state.mark && !state.resync;
+        state.resync = false;
+        const ctl = state.watchCtl = new AbortController(), to = setTimeout(() => ctl.abort(), 40000);
+        try {
+          const r = await fetch(`/api/watch${wait ? `?after=${encodeURIComponent(state.mark)}` : ''}`, { signal: ctl.signal, headers: { Accept: 'application/json' } });
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          const f = await r.json();
+          while (state.loading) await sleep(250);
+          if (!isLive()) break;   // another day was picked while waiting
+          await applyFreshness(f);
+          await sleep(1000);
+        } catch (_) {   // keep the current view and try again
+          for (let i = 0; i < 20 && !state.resync; i += 1) await sleep(500);
+        } finally { clearTimeout(to); }
       }
-      if (!state.liveLoop && isLive()) loadLive();   // loop ended (tab was hidden): start it again
-      updateStatus();
-    } catch (_) { /* keep the current view; next poll retries */ }
+    } finally { state.watching = false; }
   }
 
   // Short line (dot + "Stand 14:38" + problem, if any); everything else in the
@@ -1362,7 +1421,7 @@
     $('statusText').textContent = text;
     $('statusDetail').textContent = detail ? `· ${detail}` : '';
     const live = isLive() && $('auto').checked && !state.loading;
-    const next = live ? tr(state.background ? 'liveNext' : 'nextUpdate', { s: Math.max(0, state.countdown) }) : tr('liveOff');
+    const next = live ? tr(state.background === false ? 'nextUpdate' : 'liveNext', { s: Math.max(0, state.countdown) }) : tr('liveOff');
     $('status').title = [info, next].filter(Boolean).join(' · ');
     state.lastStatus = [cls, text, detail, info];
   }
@@ -1372,7 +1431,7 @@
   // timers of a background tab only once a minute (phones not at all), so
   // counting ticks stretched a 30 s poll to about 6 minutes there.
   function arm() {
-    const s = state.background ? FRESHNESS_POLL_S : REFRESH_S;
+    const s = state.background === false ? REFRESH_S : FRESHNESS_POLL_S;
     state.due = Date.now() + s * 1000;
     state.countdown = s;
   }
@@ -1394,7 +1453,9 @@
     state.countdown = Math.max(0, Math.ceil((state.due - Date.now()) / 1000));
     if (state.countdown <= 0) {
       arm();
-      if (state.background) pollFreshness(); else loadAll();
+      if (state.background === false) return loadAll();
+      loadLive();   // both loops run on their own; start them again if they ended
+      watch();
     } else if (state.lastStatus) setStatus(...state.lastStatus);
   }
 
@@ -1466,7 +1527,14 @@
     $('day').addEventListener('change', () => { state.followToday = $('day').value === todayBerlin(); $('flowBorder').length = 1; state.zoom = {}; renderLive(); loadAll(); });
     $('today').addEventListener('click', () => { state.followToday = true; $('day').value = todayBerlin(); state.zoom = {}; loadAll(); });
     // Back to the tab, the phone unlocked, the network back: check at once.
-    const catchUp = () => { if (document.visibilityState === 'visible') { state.due = 0; tick(); loadLive(); } };
+    const catchUp = () => {
+      if (document.visibilityState !== 'visible') return;
+      state.due = 0;
+      state.resync = true;
+      state.watchCtl?.abort();   // a request from before the pause may be dead
+      tick();
+      loadLive();
+    };
     document.addEventListener('visibilitychange', catchUp);
     window.addEventListener('pageshow', catchUp);
     window.addEventListener('online', catchUp);

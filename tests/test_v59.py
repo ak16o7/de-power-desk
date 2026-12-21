@@ -342,7 +342,7 @@ class FrontEndTests(unittest.TestCase):
 
     def test_status_bar_knows_stale(self):
         self.assertIn("freshness?.stale", self.js)
-        self.assertIn("else if (stale.length || partial.length) setStatus('warn', stamp, warnText, warnInfo)", self.js)
+        self.assertIn("else if (stale.length || kept.length || partial.length) setStatus('warn', stamp, warnText, warnInfo)", self.js)
         # Stale must come before the outage panel's permanent "incomplete".
         self.assertLess(self.js.index("stale.length ? staleText()"), self.js.index("partial.length ? tr('incompleteIn'"))
 

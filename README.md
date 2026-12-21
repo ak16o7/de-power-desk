@@ -40,6 +40,9 @@ estimates its share and shows a warning.
 | Power plants | ENTSO-E A80, A77 | every 10 minutes |
 | Day-ahead price | ENTSO-E A44; for a day ENTSO-E does not have, Energy-Charts (same SDAC result, data Bundesnetzagentur \| SMARD.de, CC BY 4.0), marked in the panel | until the day is complete |
 
+The open page shows new data about a second after the server has it. If ENTSO-E does not answer
+a request, the last values stay, marked with their time, and only that request is repeated.
+
 ENTSO-E publishes actuals about 20 to 50 minutes after the end of the quarter hour,
 netztransparenz after 5 to 10 minutes. The day-ahead forecast is out by 18:00 the day before.
 For TenneT (wind 8:00) and 50Hertz (wind and solar 9:00) a forecast state before the auction is

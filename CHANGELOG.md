@@ -2,6 +2,14 @@
 
 Newest version first.
 
+## 5.11.0 · New data at once, one failed request no longer blocks a panel
+
+- One failed request: ENTSO-E drops single requests (gateway timeouts, several per hour on 21 Dec 2026). A panel is built from up to 66 of them, and one failure discarded the whole panel: borders were rebuilt every 4 to 10 minutes instead of every 2, outages were once 31 minutes old, and the latest forecast disappeared for a minute. Now the failed part keeps its last answer and only that part is requested again after 10, 20 and 40 seconds.
+- Age is visible: a part that has not been answered for 3 minutes (borders 5, outages 15) is marked in its tile and in the status line, e.g. "Flows AT as of 20:31". Kept for at most 30 minutes, the latest forecast 2 hours; after that it counts as missing.
+- New data at once: the page waits on `/api/watch` (long poll) and shows a rebuilt panel about a second later instead of within 15 seconds.
+- Only real changes are downloaded: a rebuild with the same content (about half of them) no longer sends the panel again. The time in the status line is the last check.
+- A hidden tab no longer loads anything and catches up as soon as it is visible.
+
 ## 5.10.9 · Day-ahead prices when ENTSO-E has none for the day
 
 - On 19 Dec 2026 the system balance panel showed no day-ahead line all morning: the desk got no day-ahead prices from ENTSO-E for the day, while the auction result was out as usual (Energy-Charts/SMARD had all 96 quarter hours).
