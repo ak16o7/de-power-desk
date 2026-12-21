@@ -36,7 +36,7 @@ from fastapi.staticfiles import StaticFiles
 from app import gapfill, ntp
 from app.quality import classify_notice, outage_breakdown, panel_quality
 
-VERSION = "5.11.1"
+VERSION = "5.11.2"
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 
@@ -182,13 +182,6 @@ class TTLCache:
                 self._d.pop(oldest, None)
             self._d[key] = (now + ttl, now if stored is None else stored, value)
         return value
-
-    def amend(self, key: str, value: Any, **changes: Any) -> None:
-        """Replace fields of a cached dict (a copy; expiry and age stay), unless it was replaced meanwhile."""
-        with self._lock:
-            item = self._d.get(key)
-            if item and item[2] is value:
-                self._d[key] = (item[0], item[1], {**value, **changes})
 
     def values(self, prefix: str) -> list[Any]:
         """Unexpired values whose key starts with prefix."""
@@ -919,6 +912,30 @@ def cache_key(panel: str, d: Date, neighbors: list[str] | None = None) -> str:
     return f"{key}:{','.join(neighbors)}" if neighbors is not None else key
 
 
+def panel_content(panel: str, value: dict[str, Any], at: datetime) -> tuple[Any, ...]:
+    """What the page shows, without the clock times that change on every run."""
+    body = {k: v for k, v in value.items() if k != "updated"}
+    if panel == "outages" and isinstance(body.get("kpi"), dict):
+        body["kpi"] = {k: v for k, v in body["kpi"].items() if k not in ("as_of", "compare_to")}
+    return body, staleness(panel, value, at).get("stale")
+
+
+def keep_stamp_if_unchanged(key: str, value: Any) -> Any:
+    """The page downloads a panel when its `updated` changes. A rebuild with the
+    same content keeps the old stamp (measured 21.12.2026: about half of the
+    rebuilds or more); when it was last checked is in REFRESHER.last_ok."""
+    before = CACHE.get_stale(key, STALE_MAX_SECONDS)
+    if not isinstance(before, dict) or not isinstance(value, dict):
+        return value
+    try:
+        built = parse_dt(before["updated"]).astimezone(BERLIN)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return value
+    panel = key.split(":", 1)[0]
+    same = panel_content(panel, before, built) == panel_content(panel, value, datetime.now(BERLIN))
+    return {**value, "updated": before["updated"]} if same else value
+
+
 def cached(key: str, ttl: int, force: bool, fn):
     if not force:
         hit = CACHE.get(key)
@@ -944,8 +961,7 @@ def cached(key: str, ttl: int, force: bool, fn):
             hit = CACHE.get(key)
             if hit is not None:
                 return hit
-        value = fn()
-        return CACHE.set(key, value, ttl)
+        return CACHE.set(key, keep_stamp_if_unchanged(key, fn()), ttl)
     finally:
         lock.release()
         with CACHE_LOCKS_GUARD:
@@ -2993,29 +3009,6 @@ class BackgroundRefresher:
             self.last_error[name] = f"kept previous {old_q} result; new result was {new_q}"
             LOG.warning("refresh %s: new result %s, keeping previous %s result", name, new_q, old_q)
 
-    @staticmethod
-    def _content(panel: str, value: dict[str, Any], at: datetime) -> tuple[Any, ...]:
-        """What the page shows, without the clock times that change on every run."""
-        body = {k: v for k, v in value.items() if k != "updated"}
-        if panel == "outages" and isinstance(body.get("kpi"), dict):
-            body["kpi"] = {k: v for k, v in body["kpi"].items() if k not in ("as_of", "compare_to")}
-        return body, staleness(panel, value, at).get("stale")
-
-    def _keep_stamp_if_unchanged(self, name: str, key: str, before: Any) -> None:
-        """The page downloads a panel when its `updated` changes. A rebuild with
-        the same content keeps the old stamp (measured 21.12.2026: about half of
-        the rebuilds); when it was last checked is in `last_ok`."""
-        after = CACHE.get_stale(key, STALE_MAX_SECONDS)
-        if not isinstance(before, dict) or not isinstance(after, dict) or after is before:
-            return
-        try:
-            built = parse_dt(before["updated"]).astimezone(BERLIN)
-        except (KeyError, TypeError, ValueError, AttributeError):
-            return
-        panel = self.PANEL_OF.get(name, name)
-        if self._content(panel, before, built) == self._content(panel, after, datetime.now(BERLIN)):
-            CACHE.amend(key, after, updated=before["updated"])
-
     def _plan_retry(self, name: str, now: float, cycle: float, tries: int) -> None:
         start = day_bounds(None)[0]
         if PARTS.pending(name, start):   # not a try: only picks up what is on its way
@@ -3060,7 +3053,6 @@ class BackgroundRefresher:
                 self.last_ok[name] = datetime.now(BERLIN).isoformat(timespec="seconds")
                 self.last_error.pop(name, None)
                 self._keep_better_previous(name, key, before, before_stored)
-                self._keep_stamp_if_unchanged(name, key, before)
                 LOG.debug("refresh %s done in %.1fs", name, time.monotonic() - started)
             except Exception as e:  # never let one panel stop the loop
                 self.last_error[name] = f"{type(e).__name__}: {mask_secret(str(e))[:200]}"

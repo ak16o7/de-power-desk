@@ -2,6 +2,10 @@
 
 Newest version first.
 
+## 5.11.2 · No download for a panel that did not change
+
+After a rebuild with the same content, the new time stamp was visible for a moment before the old one was put back, and an open page could load the panel for nothing. The stamp is now decided before the panel is stored.
+
 ## 5.11.1 · A slow request no longer holds up its panel
 
 A request that fails at ENTSO-E takes 20 to 30 seconds to do so, and the panel waited for it: measured after 5.11.0, a border run took 24 to 150 seconds. A panel now waits 8 seconds, is built with the answers it has, and is rebuilt when the late ones arrive.

@@ -224,27 +224,35 @@ class RefresherTests(Base):
         r.run_once(now=1120.0)
         self.assertNotEqual(self.panel()["updated"], first)
 
+    def test_the_page_never_sees_a_stamp_that_is_taken_back(self):
+        r, stored = self.refresher("renewables"), []
+        r.run_once(now=1000.0)
+        self.later(60)
+        with patch.object(m.CACHE, "set", side_effect=lambda key, value, *a, **k: (stored.append(value["updated"]) if key == r_key("renewables") else None, value)[1]):
+            r.run_once(now=1060.0)
+        self.assertEqual(stored, [self.panel()["updated"]])
+
     def test_turning_stale_counts_as_a_change(self):
         d = datetime.now(BERLIN).date()
         through = m.day_bounds(None)[0]
-        r, key = m.BackgroundRefresher(), r_key("renewables")
+        key = r_key("renewables")
         limit = timedelta(minutes=m.STALE_ACTUAL_MINUTES)
         panel = {"date": d.isoformat(), "series": {}, "freshness": {"actual_through": through.isoformat()}}
         built = through + limit
         before = {**panel, "updated": built.astimezone(BERLIN).isoformat()}
+        m.CACHE.set(key, before, 60)
         for age, same in ((limit + timedelta(minutes=5), True), (limit + timedelta(minutes=30), False)):
             now = (through + age).astimezone(BERLIN)
-            m.CACHE.set(key, {**panel, "updated": now.isoformat()}, 60)
             with patch.object(m, "datetime", wraps=datetime) as clock:
                 clock.now.side_effect = lambda tz=None: now
-                r._keep_stamp_if_unchanged("renewables", key, before)
-            self.assertEqual(m.CACHE.get_stale(key, 3600)["updated"] == before["updated"], same)
+                value = m.keep_stamp_if_unchanged(key, {**panel, "updated": now.isoformat()})
+            self.assertEqual(value["updated"] == before["updated"], same)
 
     def test_outage_clock_times_are_no_content(self):
         a = {"updated": "x", "kpi": {"as_of": "1", "compare_to": "2", "de": 5}, "series": {}}
         b = {"updated": "y", "kpi": {"as_of": "3", "compare_to": "4", "de": 5}, "series": {}}
         now = datetime.now(BERLIN)
-        self.assertEqual(m.BackgroundRefresher._content("outages", a, now), m.BackgroundRefresher._content("outages", b, now))
+        self.assertEqual(m.panel_content("outages", a, now), m.panel_content("outages", b, now))
 
 
 def r_key(name):
