@@ -35,8 +35,9 @@ from fastapi.staticfiles import StaticFiles
 
 from app import gapfill, ntp
 from app.quality import classify_notice, outage_breakdown, panel_quality
+from app.revisions import ForecastHistory
 
-VERSION = "5.11.2"
+VERSION = "5.12.0"
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 
@@ -508,12 +509,15 @@ def entsoe_live(params: dict[str, Any], start: datetime, end: datetime, ttl=0, k
 def entsoe_fixed(params: dict[str, Any], start: datetime, end: datetime) -> bytes:
     """ENTSO-E documents that no longer change once the whole day is out: the
     day-ahead forecasts (A69 A01, A65 A01, fixed since the evening before),
-    the 08:00 intraday snapshot (A40) and the day-ahead schedules (A09 A01).
+    the intraday forecast (A40, from 11:00) and the day-ahead schedules (A09 A01).
     Once a document covers the whole day it is reused for FIXED_DOC_SECONDS
     (1 h; a rare late correction still arrives within the hour) instead of being
-    fetched again every 2 or 5 minutes. Until then it is fetched every time."""
-    return entsoe_live(params, start, end, keep=FIXED_KEEP_SECONDS,
-                       ttl=lambda content: FIXED_DOC_SECONDS if covers_day(content, start, end) else 0)
+    fetched again every 2 or 5 minutes. Until then it is fetched every time.
+    Wind and solar forecasts only count as out once all three technologies are in."""
+    def whole(content: bytes) -> bool:
+        return covers_day(content, start, end) and (
+            params["documentType"] != "A69" or {r.get("psr") for r in parse_timeseries(content)} >= set(PSR))
+    return entsoe_live(params, start, end, keep=FIXED_KEEP_SECONDS, ttl=lambda content: FIXED_DOC_SECONDS if whole(content) else 0)
 
 
 TOTAL_SCHEDULE_SECONDS = int(os.getenv("REFRESH_TOTAL_SCHEDULE_SECONDS", "180"))
@@ -1099,6 +1103,9 @@ def _solar_proxy(name: str, lo: datetime, end: datetime) -> dict[str, dict[datet
     return ntp.fetch_hochrechnung("Solar", lo, min(end, datetime.now(UTC) + QH))
 
 
+FORECASTS = ForecastHistory()
+
+
 def fetch_renewables(day: str | None, force: bool = False) -> dict[str, Any]:
     start, end, d = day_bounds(day)
     key = cache_key("renewables", d)
@@ -1106,8 +1113,11 @@ def fetch_renewables(day: str | None, force: bool = False) -> dict[str, Any]:
     def maybe_forecast(process_type: str) -> list[dict[str, Any]]:
         try:
             params = {"documentType": "A69", "processType": process_type, "in_Domain": AREAS["DE"]}
-            # A01 and A40 are fixed snapshots; A18 is the moving latest forecast.
-            content = entsoe_live(params, start, end, keep=FORECAST_KEEP_SECONDS) if process_type == "A18" else entsoe_fixed(params, start, end)
+            # A01 does not change on the day. A40 comes in three steps (1-20 Dec
+            # 2026: offshore 07:33, solar and onshore 08:03, last version 09:48),
+            # A18 moves all day.
+            fixed = process_type == "A01" or (process_type == "A40" and datetime.now(UTC) >= start + timedelta(hours=11))
+            content = entsoe_fixed(params, start, end) if fixed else entsoe_live(params, start, end, keep=FORECAST_KEEP_SECONDS)
             return parse_timeseries(content)
         except LookupError:
             return []
@@ -1242,12 +1252,26 @@ def fetch_renewables(day: str | None, force: bool = False) -> dict[str, Any]:
                 tech_error[name] = None
         day_so_far = [v for t, v in miss_da_all.items() if not miss_point or t <= miss_point[0]]
 
+        # Forecast revisions for the quarter hours that have not started: the
+        # newest forecast of each technology (A18, else A40, else day-ahead)
+        # against its state in the last hour and against day-ahead.
         now = datetime.now(BERLIN)
+        kept = PARTS.kept("renewables", start)
         forward: dict[datetime, float] = {}
-        if res_current and res_da:
-            if d == now.date():
-                forward = {t: v for t, v in forecast_revision.items() if now <= t < min(end, now + timedelta(hours=4))}
-        rest_of_day = {t: v for t, v in forecast_revision.items() if t >= now} if d == now.date() else {}
+        rest_of_day: dict[datetime, float] = {}
+        if d == now.date():
+            latest = {name: {**a, **i, **c} for name, a, i, c in zip(names, da_parts, intraday_parts, current_parts)}
+            latest["RES"] = add_series_complete(*latest.values())
+            if not any(k["since"] is None and k["part"].startswith("A69") for k in kept):   # a missing forecast is no revision
+                FORECASTS.add(d, now, latest)
+            times = [t for t in (start + i * QH for i in range((end - start) // QH)) if now <= t < now + timedelta(hours=4)]
+            payload["revisions"] = {
+                **FORECASTS.table(now, times, latest, {**dict(zip(names, da_parts)), "RES": res_da}),
+                "newer": any(t in part for t in times for part in intraday_parts + current_parts),
+            }
+            if payload["revisions"]["newer"]:
+                rest_of_day = {t: v for t, v in subtract_series(latest["RES"], res_da).items() if t >= now}
+            forward = {t: v for t, v in rest_of_day.items() if t in times}
         revision_avg = statistics.mean(forward.values()) if forward else None
 
         err_1h = trailing_mean(miss_da_all, miss_point[0]) if miss_point else None
@@ -1265,8 +1289,6 @@ def fetch_renewables(day: str | None, force: bool = False) -> dict[str, Any]:
             "estimated": bool(miss_point and miss_point[0] in res_fill),
             "official_as_of": official_point[0].isoformat() if official_point else None,
             "next4h_revision_avg_mw": round(revision_avg, 1) if revision_avg is not None else None,
-            "next4h_revision_min_mw": round(min(forward.values()), 1) if forward else None,
-            "next4h_revision_max_mw": round(max(forward.values()), 1) if forward else None,
             "next4h_points": len(forward),
             "next4h_window_start": min(forward).isoformat() if forward else None,
             "next4h_window_end": (max(forward) + timedelta(minutes=15)).isoformat() if forward else None,
@@ -1274,7 +1296,7 @@ def fetch_renewables(day: str | None, force: bool = False) -> dict[str, Any]:
         }
         payload["freshness"] = {"actual_through": latest_timestamp(res_actual), "filled_through": latest_timestamp(res_fill)}
         payload["gapfill"] = gap
-        payload["kept"] = PARTS.kept("renewables", start)
+        payload["kept"] = kept
         return payload
 
     return cached(key, ttl_for(d, CACHE_SECONDS), force, work)

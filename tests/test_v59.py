@@ -353,7 +353,7 @@ class FrontEndTests(unittest.TestCase):
             self.assertIn(needle, self.html)
 
     def test_new_texts_exist_in_both_languages(self):
-        for key in ('staleIn', 'lagSince', 'lagInfo', 'estOf', 'areaSum', 'actualPrelim', 'prelimTo', 'bordersLag'):
+        for key in ('staleIn', 'lagSince', 'lagInfo', 'estOf', 'areaSum', 'actualPrelim', 'bordersLag'):
             self.assertRegex(self.js, rf"{key}: \['[^']+',\s*'[^']+'\]")
 
 

@@ -18,7 +18,7 @@ Live: https://de-power-desk.onrender.com
 | Tile | Shows |
 |---|---|
 | RES actual vs. DA forecast | Wind and solar actual minus day-ahead forecast, split into solar, onshore and offshore |
-| RES revision next 4 h | Current forecast minus day-ahead for the next four hours |
+| RES revision next 4 h | Newest forecast minus day-ahead for the next four hours, and its change since three earlier quarter hours (15, 30 and 60 minutes before the current one). The renewables panel shows both per quarter hour |
 | Residual load vs. DA | (Load − wind − solar) actual minus day-ahead |
 | Physical net import | Physical flow, DA schedule and total schedule across 11 borders |
 | Power plant availability | Unavailable capacity in DE-LU, of which unplanned, change since yesterday. The panel adds FR, NL and BE |

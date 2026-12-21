@@ -43,6 +43,13 @@ class FixedDocTests(unittest.TestCase):
         self.assertEqual(self.calls, 1)
         self.assertIs(again, first)
 
+    def test_wind_and_solar_forecast_waits_for_all_three_technologies(self):
+        params = {'documentType': 'A69', 'processType': 'A40', 'in_Domain': m.AREAS['DE']}
+        with self.request(doc(self.start, self.end, psrs=('B18',))):   # 07:33: only offshore is out
+            m.entsoe_fixed(params, self.start, self.end)
+            m.entsoe_fixed(params, self.start, self.end)
+        self.assertEqual(self.calls, 2)
+
     def test_a_partial_day_is_fetched_every_time(self):
         params = {'documentType': 'A69', 'processType': 'A40', 'in_Domain': m.AREAS['DE']}
         half = datetime(2026, 12, 1, 11, tzinfo=UTC)

@@ -2,6 +2,13 @@
 
 Newest version first.
 
+## 5.12.0 · How the forecast is changing
+
+- New in the renewables panel: coloured cells for the next four hours, one per quarter hour. They show how the newest forecast has changed against day-ahead and against its state at three earlier quarter hours (at 12:32: 12:15, 12:00 and 11:30), in total or per technology. The revision tile shows the averages.
+- For this the four boxes under the renewables charts are gone (most of it is in the tiles), and so are the bullish/bearish markers.
+- Fixed: every morning the 08:00 forecast for solar and onshore wind could appear up to an hour late. Offshore arrives about 30 minutes earlier, and the desk took that part for the whole document. It now asks every minute until 11:00, which also catches the last version at about 09:48.
+- "Intraday 08:00" is now called "Intraday", because of that last version.
+
 ## 5.11.2 · No download for a panel that did not change
 
 After a rebuild with the same content, the new time stamp was visible for a moment before the old one was put back, and an open page could load the panel for nothing. The stamp is now decided before the panel is stored.

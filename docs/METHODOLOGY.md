@@ -14,8 +14,10 @@ under Regulation (EU) 543/2013.
 That makes the day-ahead forecast an established, freely available reference for the original
 day-ahead expectation, but not a picture of the consensus the market actually traded.
 
-Later states: A40 is the fixed state at 08:00 on the delivery day, A18 the continuously updated
-forecast.
+Later states: A40 is the intraday forecast of the delivery day. From 1 to 20 Dec 2026 it came in
+three steps every day: offshore at about 07:33, solar and onshore at 08:03, the last version at
+09:48. A18 is the running forecast: offshore from the evening before, solar and onshore from about
+10:20, then roughly every 15 minutes.
 
 ## Data sources and limits
 
@@ -90,7 +92,13 @@ on the page. After a few weeks outside the training period it gets checked again
 the usual share of short quarter hours by time of day, and the direction of the last published
 quarter hour. Refit: `scripts/nrv_direction_fit.py`; hit rate: `nrv_track` in `app/main.py`.
 
-## Signals
+## Forecast revisions
 
-The "bullish/bearish" marker is a simple heuristic: renewables deviation from ±300 MW, residual
-load from ±500 MW, plant Δ from ±300 MW. It is not a trading recommendation.
+The coloured cells compare the newest forecast (per technology: A18, else A40, else day-ahead) for
+the next four hours with day-ahead and with its state at the start of three earlier quarter
+hours, 15, 30 and 60 minutes before the current one (at 12:32: 12:15, 12:00 and 11:30). ENTSO-E
+only hands out the newest version, so the desk remembers the last hour in memory; after a restart
+the rows fill up again within 75 minutes. The colour has one scale for everything (full at 3 GW, square root).
+Typical size of a revision of the wind and solar total for one quarter hour (8 to 18 Dec 2026,
+median / 90 % at most): 34 / 468 MW in 15 minutes, 180 / 640 MW in 60 minutes, 1.8 / 3.8 GW against
+day-ahead.

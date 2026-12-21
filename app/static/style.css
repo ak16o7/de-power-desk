@@ -4,7 +4,7 @@
   --bg:#111110;--surface:#1a1a19;--surface-2:#222220;--line:#2f2f2c;--line-soft:#262624;
   --text:#f4f3ee;--text-2:#c3c2b7;--muted:#8d8c84;
   --s1:#3987e5;--s2:#d95926;--s3:#199e70;--s4:#c98500;--s5:#9887ef;
-  --pos:#3987e5;--neg:#e66767;--mid:#383835;
+  --pos:#3987e5;--neg:#e66767;--mid:#383835;--heat-max:65%;
   --good:#0ca30c;--warn:#fab219;--serious:#ec835a;--critical:#d03b3b;
   --bull:#e66767;--bear:#3987e5;
   --focus:#9ec5f4;
@@ -15,7 +15,7 @@
     --bg:#f3f2ee;--surface:#fcfcfb;--surface-2:#f0efec;--line:#dcdbd5;--line-soft:#e8e7e2;
     --text:#0b0b0b;--text-2:#52514e;--muted:#6f6e68;
     --s1:#2a78d6;--s2:#eb6834;--s3:#1baf7a;--s4:#eda100;--s5:#6a4ce2;
-    --pos:#2a78d6;--neg:#d03b3b;--mid:#f0efec;
+    --pos:#2a78d6;--neg:#d03b3b;--mid:#f0efec;--heat-max:90%;
     --bull:#d03b3b;--bear:#2a78d6;--focus:#1c5cab;
   }
 }
@@ -25,7 +25,7 @@
     --bg:#f3f2ee;--surface:#fcfcfb;--surface-2:#f0efec;--line:#dcdbd5;--line-soft:#e8e7e2;
     --text:#0b0b0b;--text-2:#52514e;--muted:#6f6e68;
     --s1:#2a78d6;--s2:#eb6834;--s3:#1baf7a;--s4:#eda100;--s5:#6a4ce2;
-    --pos:#2a78d6;--neg:#d03b3b;--mid:#f0efec;
+    --pos:#2a78d6;--neg:#d03b3b;--mid:#f0efec;--heat-max:90%;
     --bull:#d03b3b;--bear:#2a78d6;--focus:#1c5cab;
 }
 *{box-sizing:border-box}
@@ -138,6 +138,18 @@ button.key[aria-pressed="false"]{opacity:.45;text-decoration:line-through}
 button.key:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
 .key svg{flex:none}
 .subhead{font-size:13px;margin:16px 0 0}
+/* forecast revisions: one cell per quarter hour */
+.heat{position:relative;touch-action:pan-y}
+.heat table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:2px;font-variant-numeric:tabular-nums}
+.heat th,.heat td{position:static;height:22px;padding:0;border:0;background:none;text-align:center;vertical-align:middle;color:var(--text);font-weight:400}
+.heat th{width:72px;text-align:left;font-size:11px;color:var(--text-2)}
+.heat td.mean{width:48px;font-size:11px;font-weight:650;text-align:right}
+.heat td[data-i]{border-radius:3px;background:var(--mid)}
+.heat td.more{background:color-mix(in srgb,var(--pos) calc(var(--x)*var(--heat-max)),var(--mid))}
+.heat td.less{background:color-mix(in srgb,var(--neg) calc(var(--x)*var(--heat-max)),var(--mid))}
+.heat td.wait{color:var(--muted);font-size:11px;background:var(--surface-2);border-radius:3px}
+.heat tfoot td{height:16px;font-size:11px;color:var(--muted);overflow:visible;white-space:nowrap;text-align:left}
+.heat tfoot td.mean{color:var(--muted);font-weight:400;text-align:right}
 .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
 .metrics.m5{grid-template-columns:repeat(5,minmax(0,1fr))}
 .metric{background:var(--surface-2);border-radius:8px;padding:8px 10px;min-width:0}
