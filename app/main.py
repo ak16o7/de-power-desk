@@ -37,7 +37,7 @@ from app import gapfill, ntp
 from app.quality import classify_notice, outage_breakdown, panel_quality
 from app.revisions import ForecastHistory
 
-VERSION = "5.12.0"
+VERSION = "5.12.1"
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 
@@ -208,17 +208,18 @@ class SlidingWindowLimiter:
         self._hits: deque[float] = deque()
         self._lock = threading.Lock()
 
-    def acquire(self, max_wait: float = 5.0) -> None:
+    def acquire(self, max_wait: float = 5.0, reserve: int = 0) -> None:
+        """reserve: this many requests per minute are left for others."""
         deadline = time.monotonic() + max_wait
         while True:
             now = time.monotonic()
             with self._lock:
                 while self._hits and now - self._hits[0] >= self.window:
                     self._hits.popleft()
-                if len(self._hits) < self.limit:
+                if len(self._hits) < self.limit - reserve:
                     self._hits.append(now)
                     return
-                wait_for = max(0.05, self.window - (now - self._hits[0]))
+                wait_for = max(0.05, self.window - (now - self._hits[0])) if self._hits else 0.05
             if now + wait_for > deadline:
                 raise RuntimeError("ENTSO-E upstream request budget temporarily exhausted; retry shortly")
             time.sleep(min(wait_for, 0.5))
@@ -318,7 +319,10 @@ def entsoe_request(params: dict[str, Any], start: datetime, end: datetime) -> by
     # The public UI can generate many fan-out calls. Keep a margin below the
     # Transparency Platform's published per-IP request ceiling and fail cleanly
     # instead of letting arbitrary visitors hammer the upstream service.
-    UPSTREAM_LIMITER.acquire()
+    # A past day takes about 120 calls: someone clicking through days waits,
+    # so that today's panels always get their answers.
+    today = start <= datetime.now(UTC) < end
+    UPSTREAM_LIMITER.acquire(**({} if today else {"max_wait": 60.0, "reserve": UPSTREAM_MAX_REQUESTS_PER_MINUTE // 3}))
     try:
         r = SESSION.get(ENDPOINT, params=payload, timeout=HTTP_TIMEOUT)
     except requests.RequestException as e:

@@ -259,6 +259,28 @@ def r_key(name):
     return m.BackgroundRefresher.key_of(name, datetime.now(BERLIN).date())
 
 
+class OtherDaysTests(unittest.TestCase):
+    """Someone clicking through past days must not take today's requests away."""
+    def test_limiter_leaves_a_reserve(self):
+        limiter = m.SlidingWindowLimiter(3)
+        limiter.acquire(0, reserve=1), limiter.acquire(0, reserve=1)
+        with self.assertRaises(RuntimeError):
+            limiter.acquire(0, reserve=1)
+        limiter.acquire(0)                                 # today still gets one
+        with self.assertRaises(RuntimeError):
+            limiter.acquire(0)
+
+    def test_only_other_days_leave_it(self):
+        seen = []
+        today, past = m.day_bounds(None), m.day_bounds("2026-12-01")
+        with patch.object(m, "API_KEY", "k"), patch.object(m.UPSTREAM_LIMITER, "acquire", side_effect=lambda **k: seen.append(k)), \
+                patch.object(m.SESSION, "get", side_effect=m.requests.ConnectionError):
+            for start, end, _ in (today, past, (today[0] - timedelta(days=1), today[1], None)):   # the last one: outages
+                with self.assertRaises(RuntimeError):
+                    m.entsoe_request({"documentType": "A75"}, start, end)
+        self.assertEqual([k.get("reserve", 0) > 0 for k in seen], [False, True, False])
+
+
 class WatchTests(unittest.TestCase):
     def setUp(self):
         m.CACHE.clear()

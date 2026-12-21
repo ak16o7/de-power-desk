@@ -2,6 +2,12 @@
 
 Newest version first.
 
+## 5.12.1 · Changing the day no longer blocks the page
+
+- Another day takes from 20 seconds to 2 minutes the first time, because everything comes fresh from ENTSO-E. Picking a different day meanwhile, "Today" included, waited for that. Now the new day replaces the running load at once; today is there in about a second.
+- While a day loads, tiles and panels that still show the day before are dimmed. They used to look like the picked day.
+- Requests for other days leave a third of the request budget to today's panels.
+
 ## 5.12.0 · How the forecast is changing
 
 - New in the renewables panel: coloured cells for the next four hours, one per quarter hour. They show how the newest forecast has changed against day-ahead and against its state at three earlier quarter hours (at 12:32: 12:15, 12:00 and 11:30), in total or per technology. The revision tile shows the averages.

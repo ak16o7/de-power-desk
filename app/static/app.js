@@ -162,7 +162,7 @@
     'A69/A01': ['Day-Ahead-Prognose', 'Day-ahead forecast'], 'A65/A16': ['Last Ist', 'Load actual'], 'A65/A01': ['Last-Prognose', 'Load forecast'],
     A11: ['Flüsse', 'Flows'], 'A09/A05': ['Fahrpläne', 'Schedules'], 'A09/A01': ['DA-Fahrpläne', 'DA schedules'], A80: ['Kraftwerke', 'Plants'], A77: ['Kraftwerke', 'Plants'],
   };
-  const state = { data: {}, errors: {}, hidden: {}, zoom: {}, resTech: 'RES', timer: null, countdown: REFRESH_S, due: 0, followToday: true, loading: false };
+  const state = { data: {}, dayOf: {}, errors: {}, hidden: {}, zoom: {}, resTech: 'RES', timer: null, countdown: REFRESH_S, due: 0, followToday: true, loading: false };
 
   // ---------- formatting ----------
   const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -1197,9 +1197,10 @@
     chOut: 'outages', chSys: 'balancing', chRebap: 'balancing', chReg: 'balancing' };
 
   // ---------- data loading ----------
-  async function getJSON(url, ms = 150000) {
+  async function getJSON(url, ms = 150000, signal = null) {
     const ctl = new AbortController();
     const to = setTimeout(() => ctl.abort(), ms);
+    signal?.addEventListener('abort', () => ctl.abort());
     try {
       const r = await fetch(url, { signal: ctl.signal, headers: { Accept: 'application/json' } });
       const body = await r.json().catch(() => ({}));
@@ -1327,20 +1328,37 @@
     Plotly.react(el, traces, layout, PLOT_CFG);
   }
 
-  async function loadPanels(names = PANELS) {
-    const day = $('day').value || todayBerlin();
-    const current = () => ($('day').value || todayBerlin()) === day;
+  const PANEL_BOXES = { renewables: ['sigRes', 'sigRev', 'pRes'], load: ['sigResid', 'pLoad'], borders: ['sigFlow', 'pFlow'], outages: ['sigOut', 'pOut'], balancing: ['sigSys', 'pSys'] };
+  const pickedDay = () => $('day').value || todayBerlin();
+  // Another day takes a while: what is still from the day before is dimmed.
+  const markOtherDay = () => PANELS.forEach((n) => PANEL_BOXES[n].forEach((id) => $(id).classList.toggle('other-day', !!state.dayOf[n] && state.dayOf[n] !== pickedDay())));
+  // One load at a time; a new one replaces a running one at once (the server
+  // finishes what it has begun and keeps it, so going back there is quick).
+  // Returns false when it was replaced.
+  async function load(names) {
+    state.loadCtl?.abort();
+    const day = pickedDay(), ctl = state.loadCtl = new AbortController();
+    const replaced = () => state.loadCtl !== ctl || pickedDay() !== day;
+    state.loading = true;
+    $('refresh').classList.add('spinning');
+    markOtherDay();
     await Promise.all(names.map(async (name) => {
       try {
-        const data = await getJSON(`/api/${name}?day=${encodeURIComponent(day)}`);
-        if (!current()) return;  // another day was picked meanwhile; its own load follows
+        const data = await getJSON(`/api/${name}?day=${encodeURIComponent(day)}`, 150000, ctl.signal);
+        if (replaced()) return;
         state.data[name] = data;
+        state.dayOf[name] = day;
         delete state.errors[name];
         RENDER[name]();
+        markOtherDay();
       } catch (e) {
-        if (current()) state.errors[name] = e.message || String(e);
+        if (!replaced()) state.errors[name] = e.message || String(e);
       }
     }));
+    if (state.loadCtl !== ctl) return false;
+    state.loading = false;
+    $('refresh').classList.remove('spinning');
+    return !replaced();
   }
 
   function updateStatus() {
@@ -1375,20 +1393,16 @@
   }
 
   async function loadAll() {
-    // A day picked while a load runs is loaded right after it, not dropped.
-    if (state.loading) { state.reload = true; return; }
-    state.loading = true;
-    state.reload = false;
+    clearTimeout(state.dayTimer);
+    if (state.loading && state.loadingAll === pickedDay()) return;   // already on its way
+    state.loadingAll = pickedDay();
     setStatus('warn', tr('loading'), '');
-    $('refresh').classList.add('spinning');
     loadLive();   // long-poll loop, runs on its own
     watch();      // so does this one
-    await loadPanels();
-    state.loading = false;
-    $('refresh').classList.remove('spinning');
+    if (!await load(PANELS)) return;
+    state.loadingAll = null;
     arm();
     updateStatus();
-    if (state.reload) loadAll();
   }
 
   // Re-download only the panels whose content changed on the server.
@@ -1399,14 +1413,10 @@
     state.checked = f.checked;
     const changed = PANELS.filter((n) => f.panels?.[n] && (f.panels[n] !== state.data[n]?.updated || state.errors[n]));
     if (changed.length) {
-      state.loading = true;
-      $('refresh').classList.add('spinning');
-      await loadPanels(changed);
-      state.loading = false;
-      $('refresh').classList.remove('spinning');
+      state.loadingAll = null;
+      if (!await load(changed)) return;
     }
     updateStatus();
-    if (state.reload) loadAll();   // another day was picked meanwhile
   }
 
   // The page waits on /api/watch?after=<mark> (long poll): the server answers as
@@ -1549,7 +1559,7 @@
     $('day').max = new Date(Date.now() + 2 * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
     // Tap anywhere on the date opens the picker (small phones hide its icon).
     $('day').addEventListener('click', () => { try { $('day').showPicker(); } catch (_) { /* older browsers: native behaviour */ } });
-    $('day').addEventListener('change', () => { state.followToday = $('day').value === todayBerlin(); $('flowBorder').length = 1; state.zoom = {}; renderLive(); loadAll(); });
+    $('day').addEventListener('change', () => { state.followToday = $('day').value === todayBerlin(); $('flowBorder').length = 1; state.zoom = {}; renderLive(); clearTimeout(state.dayTimer); state.dayTimer = setTimeout(loadAll, 300); });
     $('today').addEventListener('click', () => { state.followToday = true; $('day').value = todayBerlin(); state.zoom = {}; loadAll(); });
     // Back to the tab, the phone unlocked, the network back: check at once.
     const catchUp = () => {
