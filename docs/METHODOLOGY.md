@@ -94,11 +94,15 @@ quarter hour. Refit: `scripts/nrv_direction_fit.py`; hit rate: `nrv_track` in `a
 
 ## Forecast revisions
 
-The coloured cells compare the newest forecast (per technology: A18, else A40, else day-ahead) for
-the next four hours with day-ahead and with its state at the start of three earlier quarter
-hours, 15, 30 and 60 minutes before the current one (at 12:32: 12:15, 12:00 and 11:30). ENTSO-E
-only hands out the newest version, so the desk remembers the last hour in memory; after a restart
-the rows fill up again within 75 minutes. The colour has one scale for everything (full at 3 GW, square root).
-Typical size of a revision of the wind and solar total for one quarter hour (8 to 18 Dec 2026,
-median / 90 % at most): 34 / 468 MW in 15 minutes, 180 / 640 MW in 60 minutes, 1.8 / 3.8 GW against
-day-ahead.
+The revision tile compares the newest forecast (per technology: A18, else A40, else day-ahead) for
+the next four hours with day-ahead, and with its own state at the start of a quarter hour one hour
+earlier (at 12:32: 11:30). ENTSO-E only hands out the newest version, so the desk remembers the last
+hour in memory; after a restart the second figure is back within 75 minutes. Typical size for the
+wind and solar total per quarter hour (8 to 18 Dec 2026, median / 90 % at most): 180 / 640 MW in one
+hour, 1.8 / 3.8 GW against day-ahead.
+
+## The day and the night
+
+A panel covers one delivery day, 00:00 to 24:00. Today's panels are built from 18:00 the evening
+before, because actuals come 10 to 40 minutes after the quarter hour. Until 06:00 the charts show
+that evening. Figures for the day (mean, largest deviation, peak, reBAP mean) start at 00:00.

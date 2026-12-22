@@ -56,7 +56,7 @@ class Base(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         self.addCleanup(m.CACHE.clear)
-        self.start, self.end, _ = m.day_bounds(None)
+        self.start, self.end = m.window_start(datetime.now(BERLIN).date()), m.day_bounds(None)[1]
 
     def later(self, seconds):
         self.clock[0] += seconds

@@ -150,7 +150,7 @@ class HelperTests(unittest.TestCase):
     def test_past_days_are_cached_longer(self):
         today = datetime.now(BERLIN).date()
         self.assertEqual(m.ttl_for(today, 240), 240)
-        self.assertGreaterEqual(m.ttl_for(today - timedelta(days=1), 240), 3600)
+        self.assertGreaterEqual(m.ttl_for(today - timedelta(days=2), 240), 3600)   # yesterday: see test_night.py
 
     def test_log_upstream_masks_the_api_key(self):
         with patch.object(m, 'API_KEY', 'SECRET-TOKEN-123'):

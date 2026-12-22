@@ -46,11 +46,10 @@
     avg1hTitle: ['Mittel der letzten 4 MTUs; die jüngste MTU ist noch eine Schätzung', 'Mean of the last 4 MTUs; the latest MTU is still an estimate'],
     vsId: ['vs. Intraday', 'vs. intraday'], revSince: ['Seit', 'Since'], restOfDay: ['Rest des Tages Ø', 'rest of day avg'],
     revNone: ['Noch keine neuere Prognose als Day-Ahead. Die nächste kommt gegen 08:00.', 'No forecast newer than day-ahead yet. The next one is due at about 08:00.'],
-    revToday: ['Nur für heute.', 'Today only.'],
-    revOver: ['Für diesen Tag ist keine Viertelstunde mehr offen.', 'No quarter-hour of this day is still open.'],
-    latestMinusDa: ['neueste Prognose − DA', 'latest forecast − DA'],
-    revTitle: ['Prognose jetzt gegenüber …', 'Forecast now vs. …'],
-    revMore: ['mehr Einspeisung', 'more output'], revLess: ['weniger', 'less'], revFrom: ['ab {t}', 'from {t}'],
+    revToday: ['Nur für heute.', 'Today only.'], latestMinusDa: ['neueste Prognose − DA', 'latest forecast − DA'],
+    errNow: ['Abweichung jetzt', 'Error now'], actMinusDaAt: ['Ist − Day-Ahead · {t}', 'vs. day-ahead · {t}'], mae: ['Mittlere Abweichung', 'Mean abs. error'],
+    maeSub: ['Betrag, seit 00:00', 'absolute, since 00:00'], maxErr: ['Größte Abweichung', 'Largest error'],
+    actThrough: ['Ist-Daten bis', 'Actuals through'], lastComplete: ['zuletzt vollständig', 'last complete'], prelimTo: ['vorläufig bis {t}', 'preliminary through {t}'],
     residualLoad: ['Residuallast', 'Residual load'], loadActMinusDa: ['Last Ist − DA', 'Load actual − DA'],
     physMinusSched: ['Phys. − Fahrplan', 'Phys. − schedule'], daSched: ['DA-Fahrplan', 'DA schedule'], bordersN: ['{n}/{m} Grenzen', '{n}/{m} borders'],
     ofWhichUnplanned: ['davon ungeplant', 'of which unplanned'], unplannedDelta: ['ungeplant Δ', 'unplanned Δ'],
@@ -107,6 +106,7 @@
     cutAt: [' {a} {name} {v} um {t}{n}', ' {a} {name} {v} at {t}{n}'], cutMore: [' ({n} Viertelstunden)', ' ({n} quarter-hours)'],
     rebapToday: ['reBAP heute', 'reBAP today'], avgMaxMin: ['Ø / Max / Min €/MWh', 'avg / max / min €/MWh'], regNow: ['Regelenergie jetzt', 'Balancing energy now'],
     // Tile labels for another day than today ('…Past' replaces '…' in tr()).
+    errNowPast: ['Abweichung zuletzt', 'Last error'], maeSubPast: ['Betrag, ganzer Tag', 'absolute, whole day'],
     since0Past: ['ganzer Tag', 'whole day'],
     residNowPast: ['Residuallast zuletzt', 'Residual load, last'], residSince0Past: ['Residuallast, ganzer Tag', 'residual, whole day'],
     sysNowPast: ['Systembilanz zuletzt', 'System balance, last'], rebapNowPast: ['reBAP zuletzt', 'reBAP, last'],
@@ -251,13 +251,13 @@
     }
     return [lo, null];
   }
-  // Every full `stepH` hours of the selected Berlin delivery day, as UTC x values.
-  function timeTicks(day, stepH) {
-    const [y, m, dd] = day.split('-').map(Number);
+  // Every full `stepH` hours of the selected Berlin delivery day (and of the evening before it, from `from`), as UTC x values.
+  function timeTicks(day, stepH, from) {
+    const [lo, hi] = dayBounds(day);
     const vals = [], text = [];
-    for (let t = Date.UTC(y, m - 1, dd) - 3 * 3600e3; t <= Date.UTC(y, m - 1, dd) + 27 * 3600e3; t += 900e3) {
+    for (let t = Math.min(lo, from ?? lo); t < hi; t += 900e3) {
       const p = berlinParts(new Date(t));
-      if (`${p.year}-${p.month}-${p.day}` !== day || p.minute !== '00' || Number(p.hour) % stepH) continue;
+      if (p.minute !== '00' || Number(p.hour) % stepH) continue;
       vals.push(new Date(t).toISOString().slice(0, 19));
       text.push(`${p.hour}:00`);
     }
@@ -473,21 +473,26 @@
     }
     if (el.querySelector('.empty')) el.innerHTML = '';
     // The day of the data drawn (it can lag the picker while a new day loads).
-    const day = state.data[CHART_OWNER[id]]?.date || $('day').value || todayBerlin();
+    const owner = state.data[CHART_OWNER[id]], day = owner?.date || $('day').value || todayBerlin();
+    const [d0, d1] = dayBounds(day), from = Math.min(d0, Date.parse(owner?.from) || d0);
     el.dataset.narrow = String(isNarrow(el));
     const hidden = state.hidden[id];
     if (hidden) traces.forEach((t) => { if (hidden.has(t.name)) t.visible = false; });
     // Tick spacing follows the plot area, not the card: 6 labels need ~40 px each.
     const m = layout.margin || {};
     const plotW = (el.clientWidth || 800) - (m.l ?? 56) - (m.r ?? 12);
-    const ticks = timeTicks(day, plotW < 240 ? 6 : plotW < 490 ? 4 : 2);
+    const ticks = timeTicks(day, plotW < 240 ? 6 : plotW < 490 ? 4 : 2, from);
     // Every chart shows the whole delivery day, so charts line up and a day
     // that has just begun is not stretched over two quarter-hours. Data
-    // outside the day (none expected) would still be shown.
-    const [d0, d1] = dayBounds(day);
+    // outside the day (none expected) would still be shown. At night the
+    // evening before is part of it, with a line at midnight.
     if (d0 !== null && d1 !== null) {
-      const r = range ? range.map((x) => Date.parse(`${x}Z`)) : [d0, d1];
-      range = [utcX(Math.min(r[0], d0)), utcX(Math.max(r[1], d1))];
+      const r = range ? range.map((x) => Date.parse(`${x}Z`)) : [from, d1];
+      range = [utcX(Math.min(r[0], from)), utcX(Math.max(r[1], d1))];
+    }
+    if (from < d0) {
+      layout.shapes = [...(layout.shapes || []), { type: 'line', layer: 'below', xref: 'x', yref: 'paper', x0: utcX(d0), x1: utcX(d0), y0: 0, y1: 1,
+        line: { color: cssVar('--muted'), width: 1 } }];
     }
     // A zoom (kept per chart group) survives the refreshes of the same day.
     const zoom = state.zoom[groupOf(id)[0]];
@@ -788,6 +793,9 @@
   }
   const metric = (label, value, small = '') => `<div class="metric"><span>${esc(label)}</span><strong>${value}</strong><small>${small}</small></div>`;
 
+  // At night a panel starts at 18:00 the evening before (d.from); figures "since 00:00" leave that out.
+  const sinceMidnight = (d, pts) => { const t0 = dayBounds(d.date)[0]; return (pts || []).filter((p) => Date.parse(p.t) >= t0); };
+
   // ---------- panels ----------
   function renderRes() {
     const d = state.data.renewables;
@@ -802,10 +810,9 @@
       foot: `<span>${mtu(k.as_of)}</span>${estFlag}<span title="${tr('avg1hTitle')}">${tr('avg1h')} ${sgn(k.res_error_1h_mw)} MW</span><span>${tr('avgDay')} ${sgn(k.day_avg_error_mw)} MW</span>${deltas(k.changes)}${keptFlag(d.kept?.filter((x) => x.part !== 'A69/A18'))}`,
     });
     const hasFwd = isNum(k.next4h_revision_avg_mw);
-    const rv = d.revisions, step = (m) => `${revAt(rv, m)} <b>${sgn(avg(rv?.values?.RES?.[m]))}</b>`;
     setSig('sigRev', {
       value: hasFwd ? mw(k.next4h_revision_avg_mw) : '—',
-      sub: hasFwd ? `${tr('revSince')} ${step(15)} · ${step(30)} · ${step(60)}<br>${tr('restOfDay')} <b>${sgn(k.rest_of_day_revision_avg_mw)}</b> MW` : revText(rv),
+      sub: hasFwd ? `${tr('revSince')} ${hhmm(k.next4h_change_since)} <b>${sgn(k.next4h_change_mw)}</b> MW<br>${tr('restOfDay')} <b>${sgn(k.rest_of_day_revision_avg_mw)}</b> MW` : tr(isLive() ? 'revNone' : 'revToday'),
       foot: `${hasFwd ? `<span>${hhmm(k.next4h_window_start)}–${hhmm(k.next4h_window_end)}</span>` : ''}<span>${tr('latestMinusDa')}</span>${keptFlag(d.kept?.filter((x) => x.part === 'A69/A18'))}`,
     });
 
@@ -832,51 +839,19 @@
     head('chResDiff', tr('resDevTitle'), 'MW', [bk(tr('aboveFc'), cssVar('--pos')), bk(tr('belowFc'), cssVar('--neg')),
       ...(errFill.length ? [bk(tr('prelim'), cssVar('--muted'), 0.35)] : [])]);
     plot('chResDiff', dev, baseLayout({ bargap: 0.15, shapes: prelimBand(errFill) }), { range });
-    renderRev(rv);
+    const errVals = sinceMidnight(d, err).map((p) => p.v);
+    const mae = errVals.length ? errVals.reduce((a, v) => a + Math.abs(v), 0) / errVals.length : null;
+    const maxAbs = errVals.length ? errVals.reduce((a, v) => (Math.abs(v) > Math.abs(a) ? v : a), 0) : null;
+    $('mRes').innerHTML = [
+      metric(tr('errNow'), `${k.estimated ? '≈ ' : ''}${sgn(T === 'RES' ? k.res_error_mw : tech[T])} MW`, tr('actMinusDaAt', { t: hhmm(k.as_of) })),
+      metric(tr('mae'), `${fmt(mae)} MW`, tr('maeSub')),
+      metric(tr('maxErr'), `${sgn(maxAbs)} MW`, tr('since0')),
+      // "through" = start of the last MTU, like every MTU label on the page.
+      metric(tr('actThrough'), hhmm(d.freshness?.actual_through),
+        d.freshness?.filled_through ? tr('prelimTo', { t: hhmm(d.freshness.filled_through) }) : tr('lastComplete')),
+    ].join('');
     $('srcRes').innerHTML = gapChip(g);
   }
-
-  // Latest forecast against its earlier states and day-ahead, per quarter hour.
-  // One colour scale for all rows and technologies: the same MW has the same
-  // colour. Square root, so that 50 MW is still visible next to 3 GW.
-  const REV_FULL_MW = 3000;
-  const avg = (list) => { const v = (list || []).filter(isNum); return v.length ? v.reduce((a, x) => a + x, 0) / v.length : null; };
-  // Start of the quarter hour whose forecast is compared, e.g. 12:15.
-  const revAt = (rv, m) => hhmm(new Date(Date.parse(rv.as_of) - m * 60e3).toISOString());
-  const revText = (rv) => tr(!isLive() ? 'revToday' : rv && !rv.times.length ? 'revOver' : 'revNone');
-  function renderRev(rv) {
-    const el = $('revHeat'), rows = rv?.values?.[state.resTech];
-    const open = isLive() && !!rows;
-    el.hidden = !open;
-    if (!open) { el.innerHTML = ''; head('revHeat', '', '', []); el.previousElementSibling.replaceChildren(); return; }
-    const end = (t) => new Date(Date.parse(t) + 900e3).toISOString(), n = rv.times.length;
-    head('revHeat', tr('revTitle'), n ? `MW · ${hhmm(rv.times[0])}–${hhmm(end(rv.times[n - 1]))}` : '', [bk(tr('revMore'), cssVar('--pos')), bk(tr('revLess'), cssVar('--neg'))]);
-    if (!rv.newer || !n) { el.innerHTML = `<div class="empty">${revText(rv)}</div>`; return; }
-    const names = { ...Object.fromEntries([15, 30, 60].map((m) => [m, tr('asOf', { t: revAt(rv, m) })])), da: tr('dayAhead') };
-    const cell = (v, i) => `<td data-i="${i}" class="${v > 0 ? 'more' : v < 0 ? 'less' : ''}" style="--x:${Math.min(1, Math.sqrt(Math.abs(v || 0) / REV_FULL_MW)).toFixed(2)}" aria-label="${isNum(v) ? `${sgn(v)} MW` : '—'}"></td>`;
-    el.innerHTML = `<table><tbody>${['15', '30', '60', 'da'].map((m) => {
-      const from = m === 'da' || !rv.since ? 0 : Date.parse(rv.since) + m * 60e3;
-      const cells = rows[m].some(isNum) || from <= Date.now() ? rows[m].map(cell).join('') : `<td class="wait" colspan="${n}">${tr('revFrom', { t: hhmm(new Date(from).toISOString()) })}</td>`;
-      return `<tr><th scope="row">${names[m]}</th>${cells}<td class="mean">${sgn(avg(rows[m]))}</td></tr>`;
-    }).join('')}</tbody><tfoot><tr><th></th>${rv.times.map((t) => `<td>${hhmm(t).endsWith(':00') ? `<span>${hhmm(t)}</span>` : ''}</td>`).join('')}<td class="mean">Ø</td></tr></tfoot></table>`;
-    // One quarter hour at a time, like in the charts: mouse over it or tap it.
-    const show = (ev) => {
-      const td = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('#revHeat td[data-i]');
-      el.querySelector('.mtu-tip')?.remove();
-      if (!td) return;
-      const i = Number(td.dataset.i), tip = Object.assign(document.createElement('div'), { className: 'mtu-tip' });
-      tip.innerHTML = `<b>${hhmm(rv.times[i])}–${hhmm(end(rv.times[i]))}</b>` + Object.keys(rows).map((m) =>
-        `<span class="sw"></span><span>${names[m]}</span><span class="v">${isNum(rows[m][i]) ? `${sgn(rows[m][i])} MW` : '—'}</span>`).join('');
-      el.append(tip);
-      const x = td.offsetLeft + td.offsetWidth / 2 - tip.offsetWidth / 2;
-      Object.assign(tip.style, { left: `${Math.max(0, Math.min(x, el.clientWidth - tip.offsetWidth))}px`, top: `${-tip.offsetHeight - 4}px` });
-    };
-    el.onpointermove = show;
-    el.onpointerdown = show;
-    // a finger leaves right after the tap: keep the box until the next touch elsewhere
-    el.onpointerleave = (ev) => { if (ev.pointerType === 'mouse') el.querySelector('.mtu-tip')?.remove(); };
-  }
-  document.addEventListener('pointerdown', (ev) => { if (!ev.target.closest?.('#revHeat')) document.querySelector('#revHeat .mtu-tip')?.remove(); });
 
   function renderLoad() {
     const d = state.data.load;
@@ -909,7 +884,7 @@
     head('chLoadDiff', tr('residDevTitle'), 'MW', [bk(tr('higherFc'), cssVar('--pos')), bk(tr('lowerFc'), cssVar('--neg')),
       ...(surpFill.length ? [bk(tr('prelim'), cssVar('--muted'), 0.35)] : [])]);
     plot('chLoadDiff', dev, baseLayout({ bargap: 0.15, shapes: prelimBand(surpFill) }), { range });
-    const la = ys([...(s['Load Actual'] || []), ...loadFill]);
+    const la = ys(sinceMidnight(d, [...(s['Load Actual'] || []), ...loadFill]));
     $('srcLoad').innerHTML = gapChip(g);
     $('mLoad').innerHTML = [
       metric(tr('residNow'), `${k.estimated ? '≈ ' : ''}${fmt(k.residual_load_mw)} MW`, k.estimated ? `${hhmm(k.as_of)} · ${tr('prelim')}` : hhmm(k.as_of)),

@@ -37,7 +37,7 @@ from app import gapfill, ntp
 from app.quality import classify_notice, outage_breakdown, panel_quality
 from app.revisions import ForecastHistory
 
-VERSION = "5.12.2"
+VERSION = "5.13.0"
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 
@@ -303,6 +303,52 @@ def day_bounds(day: str | None) -> tuple[datetime, datetime, Date]:
     start = datetime(d.year, d.month, d.day, tzinfo=BERLIN)
     end = start + timedelta(days=1)
     return start.astimezone(UTC), end.astimezone(UTC), d
+
+
+# Actuals come 10 to 40 minutes after the quarter hour. A panel that starts at
+# 00:00 is therefore empty in the first half hour of the day, and the evening is
+# gone in the middle of a night shift. So today's panels are built from 18:00 the
+# evening before (tiles, changes and 1 h means simply run on), and the charts
+# show that evening until 06:00.
+EVENING = timedelta(hours=6)
+SHOW_EVENING_UNTIL = timedelta(hours=6)
+WARM_UP = timedelta(minutes=15)       # the next day's panels are built this long before midnight
+
+
+def is_live(d: Date, now: datetime | None = None) -> bool:
+    """Today, and tomorrow during the last minutes before midnight."""
+    midnight, end, _ = day_bounds(d.isoformat())
+    return midnight - WARM_UP <= (now or datetime.now(UTC)) < end
+
+
+def window_start(d: Date, now: datetime | None = None) -> datetime:
+    """First quarter hour that is fetched for a day's panel."""
+    midnight = day_bounds(d.isoformat())[0]
+    return midnight - EVENING if is_live(d, now) else midnight
+
+
+def shown_from(d: Date, now: datetime | None = None) -> datetime:
+    """First quarter hour the charts show."""
+    midnight = day_bounds(d.isoformat())[0]
+    night = midnight - WARM_UP <= (now or datetime.now(UTC)) < midnight + SHOW_EVENING_UNTIL
+    return midnight - EVENING if night else midnight
+
+
+def since(s: dict[datetime, float], t0: datetime) -> dict[datetime, float]:
+    return {t: v for t, v in s.items() if t >= t0}
+
+
+def show_window(payload: dict[str, Any], d: Date) -> dict[str, Any]:
+    """Cuts a finished panel to what the charts show and says where that starts."""
+    t0 = shown_from(d)
+    cut = lambda points: [p for p in points if parse_dt(p["t"]) >= t0]
+    payload["from"] = t0.astimezone(BERLIN).isoformat()
+    payload["series"] = {name: cut(points) for name, points in payload["series"].items()}
+    for border in (payload.get("borders") or {}).values():
+        for metric in ("physical", "scheduled", "total"):
+            if metric in border:
+                border[metric] = cut(border[metric])
+    return payload
 
 
 def entsoe_request(params: dict[str, Any], start: datetime, end: datetime) -> bytes:
@@ -910,8 +956,11 @@ PAST_DAY_CACHE_SECONDS = int(os.getenv("ENTSOE_PAST_DAY_CACHE_SECONDS", "3600"))
 
 def ttl_for(d: Date, base: int) -> int:
     """Past delivery days change rarely (late revisions only); cache them longer
-    so date browsing does not burn ~115 upstream calls per 4 minutes."""
-    return max(base, PAST_DAY_CACHE_SECONDS) if d < datetime.now(BERLIN).date() else base
+    so date browsing does not burn ~115 upstream calls per 4 minutes. Except
+    yesterday during the night: its last quarter hours are still coming in."""
+    now = datetime.now(BERLIN)
+    settled = d < now.date() and not (d == (now - SHOW_EVENING_UNTIL).date())
+    return max(base, PAST_DAY_CACHE_SECONDS) if settled else base
 
 
 def cache_key(panel: str, d: Date, neighbors: list[str] | None = None) -> str:
@@ -1111,16 +1160,17 @@ FORECASTS = ForecastHistory()
 
 
 def fetch_renewables(day: str | None, force: bool = False) -> dict[str, Any]:
-    start, end, d = day_bounds(day)
+    midnight, end, d = day_bounds(day)
+    start = window_start(d)
     key = cache_key("renewables", d)
 
-    def maybe_forecast(process_type: str) -> list[dict[str, Any]]:
+    def maybe_forecast(process_type: str, start: datetime = start, end: datetime = end) -> list[dict[str, Any]]:
         try:
             params = {"documentType": "A69", "processType": process_type, "in_Domain": AREAS["DE"]}
             # A01 does not change on the day. A40 comes in three steps (1-20 Dec
             # 2026: offshore 07:33, solar and onshore 08:03, last version 09:48),
             # A18 moves all day.
-            fixed = process_type == "A01" or (process_type == "A40" and datetime.now(UTC) >= start + timedelta(hours=11))
+            fixed = process_type == "A01" or (process_type == "A40" and datetime.now(UTC) >= midnight + timedelta(hours=11))
             content = entsoe_fixed(params, start, end) if fixed else entsoe_live(params, start, end, keep=FORECAST_KEEP_SECONDS)
             return parse_timeseries(content)
         except LookupError:
@@ -1146,9 +1196,16 @@ def fetch_renewables(day: str | None, force: bool = False) -> dict[str, Any]:
         # slightly from the regulatory snapshot clock.
         # In parallel: one ENTSO-E answer takes up to 30 s on slow days, so
         # four in a row held the panel back by up to two minutes.
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        now = datetime.now(BERLIN)
+        live = is_live(d, now)
+        # In the evening the next four hours reach into tomorrow (an hour earlier
+        # for the comparison with an hour ago).
+        ahead = live and now + timedelta(hours=5) > end
+        with ThreadPoolExecutor(max_workers=6) as pool:
             jobs = [pool.submit(actuals)] + [pool.submit(maybe_forecast, p) for p in ("A01", "A40", "A18")]
-            actual_rows, da_rows, intraday_rows, current_rows = [j.result() for j in jobs]
+            if ahead:   # the same documents tomorrow's panel uses from 23:45 on
+                jobs += [pool.submit(maybe_forecast, p, end - EVENING, end + timedelta(days=1)) for p in ("A01", "A18")]
+            actual_rows, da_rows, intraday_rows, current_rows, *tomorrow = [j.result() for j in jobs]
 
         payload: dict[str, Any] = {
             "date": d.isoformat(),
@@ -1178,8 +1235,7 @@ def fetch_renewables(day: str | None, force: bool = False) -> dict[str, Any]:
             payload["series"][f"{name} Intraday"] = as_points(intraday)
             payload["series"][f"{name} Day-ahead"] = as_points(day_ahead)
 
-            live_forecast = current or intraday or day_ahead
-            payload["series"][f"{name} Forecast"] = as_points(live_forecast)
+            payload["series"][f"{name} Forecast"] = as_points({**day_ahead, **intraday, **current})   # newest per quarter hour
 
             actual_parts.append(actual)
             da_parts.append(day_ahead)
@@ -1216,7 +1272,7 @@ def fetch_renewables(day: str | None, force: bool = False) -> dict[str, Any]:
             payload["series"][f"{name} Actual Fill"] = as_points(tech_fill[name])
         res_intraday = add_series_complete(*intraday_parts)
         res_current = add_series_complete(*current_parts)
-        res_live = res_current or res_intraday or res_da
+        res_live = {**res_da, **res_intraday, **res_current}
         # v5: the headline error has ONE fixed basis all day: day-ahead A01.
         # That is the forecast the DA auction priced. A18 "current" is updated
         # close to delivery and behaves like a nowcast for past MTUs, so an
@@ -1254,28 +1310,31 @@ def fetch_renewables(day: str | None, force: bool = False) -> dict[str, Any]:
                 tech_error[name] = round(actual[miss_point[0]] - day_ahead[miss_point[0]], 1)
             else:
                 tech_error[name] = None
-        day_so_far = [v for t, v in miss_da_all.items() if not miss_point or t <= miss_point[0]]
+        day_so_far = [v for t, v in since(miss_da_all, midnight).items() if miss_point and t <= miss_point[0]]
 
-        # Forecast revisions for the quarter hours that have not started: the
-        # newest forecast of each technology (A18, else A40, else day-ahead)
-        # against its state in the last hour and against day-ahead.
-        now = datetime.now(BERLIN)
+        # Forecast revision for the quarter hours that have not started: the newest
+        # forecast of each technology (A18, else A40, else day-ahead) against
+        # day-ahead, and how much of that came in the last hour.
         kept = PARTS.kept("renewables", start)
         forward: dict[datetime, float] = {}
         rest_of_day: dict[datetime, float] = {}
-        if d == now.date():
-            latest = {name: {**a, **i, **c} for name, a, i, c in zip(names, da_parts, intraday_parts, current_parts)}
-            latest["RES"] = add_series_complete(*latest.values())
+        change, change_since = None, None
+        if live:
+            da_all, newer = [dict(p) for p in da_parts], [{**i, **c} for i, c in zip(intraday_parts, current_parts)]
+            if tomorrow:
+                for n, code in enumerate(PSR):
+                    da_all[n].update(since(series(tomorrow[0], code), end))
+                    newer[n].update(since(series(tomorrow[1], code), end))
+            latest = add_series_complete(*({**a, **b} for a, b in zip(da_all, newer)))
             if not any(k["since"] is None and k["part"].startswith("A69") for k in kept):   # a missing forecast is no revision
-                FORECASTS.add(d, now, latest)
-            times = [t for t in (start + i * QH for i in range((end - start) // QH)) if now <= t < now + timedelta(hours=4)]
-            payload["revisions"] = {
-                **FORECASTS.table(now, times, latest, {**dict(zip(names, da_parts)), "RES": res_da}),
-                "newer": any(t in part for t in times for part in intraday_parts + current_parts),
-            }
-            if payload["revisions"]["newer"]:
-                rest_of_day = {t: v for t, v in subtract_series(latest["RES"], res_da).items() if t >= now}
-            forward = {t: v for t, v in rest_of_day.items() if t in times}
+                FORECASTS.add(now, latest)
+            ahead_of_now = since(subtract_series(latest, add_series_complete(*da_all)), now)
+            if any(t >= now for part in newer for t in part):
+                forward = {t: v for t, v in ahead_of_now.items() if t < now + timedelta(hours=4)}
+                rest_of_day = {t: v for t, v in ahead_of_now.items() if t < end}
+            change_since = _floor15(now) - timedelta(hours=1)
+            moved = subtract_series({t: latest[t] for t in forward}, FORECASTS.at(change_since) or {})
+            change = statistics.mean(moved.values()) if moved else None
         revision_avg = statistics.mean(forward.values()) if forward else None
 
         err_1h = trailing_mean(miss_da_all, miss_point[0]) if miss_point else None
@@ -1293,6 +1352,8 @@ def fetch_renewables(day: str | None, force: bool = False) -> dict[str, Any]:
             "estimated": bool(miss_point and miss_point[0] in res_fill),
             "official_as_of": official_point[0].isoformat() if official_point else None,
             "next4h_revision_avg_mw": round(revision_avg, 1) if revision_avg is not None else None,
+            "next4h_change_mw": round(change, 1) if change is not None else None,
+            "next4h_change_since": change_since.isoformat() if change_since else None,
             "next4h_points": len(forward),
             "next4h_window_start": min(forward).isoformat() if forward else None,
             "next4h_window_end": (max(forward) + timedelta(minutes=15)).isoformat() if forward else None,
@@ -1301,13 +1362,14 @@ def fetch_renewables(day: str | None, force: bool = False) -> dict[str, Any]:
         payload["freshness"] = {"actual_through": latest_timestamp(res_actual), "filled_through": latest_timestamp(res_fill)}
         payload["gapfill"] = gap
         payload["kept"] = kept
-        return payload
+        return show_window(payload, d)
 
     return cached(key, ttl_for(d, CACHE_SECONDS), force, work)
 
 
 def fetch_load(day: str | None, force: bool = False) -> dict[str, Any]:
-    start, end, d = day_bounds(day)
+    midnight, end, d = day_bounds(day)
+    start = window_start(d)
     key = cache_key("load", d)
 
     def load_actual() -> dict[datetime, float]:
@@ -1364,7 +1426,8 @@ def fetch_load(day: str | None, force: bool = False) -> dict[str, Any]:
         sp = latest_point(surprise_all)
         surprise_1h = trailing_mean(surprise_all, sp[0]) if sp else None
         lp = latest_point(subtract_series(load_full, forecast))
-        return {
+        so_far = [v for t, v in since(surprise_all, midnight).items() if sp and t <= sp[0]]
+        return show_window({
             "date": d.isoformat(),
             "updated": datetime.now(BERLIN).isoformat(),
             "scope": {"area": "DE", "type": "Member State", "eic": AREAS["DE"]},
@@ -1386,7 +1449,7 @@ def fetch_load(day: str | None, force: bool = False) -> dict[str, Any]:
                 "surprise_as_of": sp[0].isoformat() if sp else None,
                 "forecast_basis": "day-ahead load − day-ahead RES",
                 "load_error_mw": round(lp[1], 1) if lp else None,
-                "day_avg_surprise_mw": round(statistics.mean(v for t, v in surprise_all.items() if t <= sp[0]), 1) if sp else None,
+                "day_avg_surprise_mw": round(statistics.mean(so_far), 1) if so_far else None,
                 "changes": change_windows(residual_full),
                 "estimated": bool(sp and sp[0] in residual_fill),
                 "official_as_of": latest_timestamp(surprise),
@@ -1396,7 +1459,7 @@ def fetch_load(day: str | None, force: bool = False) -> dict[str, Any]:
                           "filled_through": latest_timestamp(residual_fill)},
             "gapfill": gap,
             "kept": PARTS.kept("load", start),
-        }
+        }, d)
 
     return cached(key, ttl_for(d, CACHE_SECONDS), force, work)
 
@@ -1444,7 +1507,8 @@ def _value_at(s: dict[datetime, float], t: datetime) -> float | None:
 
 
 def fetch_borders(day: str | None, neighbors: list[str], force: bool = False) -> dict[str, Any]:
-    start, end, d = day_bounds(day)
+    _, end, d = day_bounds(day)
+    start = window_start(d)
     neighbors = list(dict.fromkeys(n for n in neighbors if n in ALL_NEIGHBORS))
     if not neighbors:
         neighbors = DEFAULT_NEIGHBORS
@@ -1581,7 +1645,7 @@ def fetch_borders(day: str | None, neighbors: list[str], force: bool = False) ->
             "of net positions. Summed over all borders loop flows cancel; the remainder (live 23./24.09.2026: "
             "sd 1.1-1.4 GW, r 0.13-0.21 with the NRV-Saldo) mixes remedial actions, balancing exchange and "
             "publication inconsistencies and is not a trading signal.")
-        return result
+        return show_window(result, d)
 
     return cached(key, ttl_for(d, max(CACHE_SECONDS, 600)), force, work)
 
@@ -1747,6 +1811,7 @@ def fetch_outages(day: str | None, force: bool = False) -> dict[str, Any]:
     key = cache_key("outages", d)
     # One extra day of history so that "change vs 24h earlier" can be derived.
     qstart = start - timedelta(days=1)
+    parts_start = window_start(d)
 
     def work():
         raw_by_source: dict[tuple[str, str], list[dict[str, Any]]] = {}
@@ -1755,7 +1820,7 @@ def fetch_outages(day: str | None, force: bool = False) -> dict[str, Any]:
         with ThreadPoolExecutor(max_workers=8) as pool:
             # A zone's notices are kept or replaced as a whole, never page by page.
             def notices(z: str, doc: str):
-                return PARTS.get("outages", f"{doc}|{z}", start, end, lambda: _fetch_outage_pages(z, doc, qstart, end),
+                return PARTS.get("outages", f"{doc}|{z}", parts_start, end, lambda: _fetch_outage_pages(z, doc, qstart, end),
                                  ok=lambda r: r[1] in OK_STATES)
             futs = {pool.submit(notices, z, doc): (z, doc) for z in zones for doc in ("A80", "A77")}
             for fut in as_completed(futs):
@@ -1806,10 +1871,11 @@ def fetch_outages(day: str | None, force: bool = False) -> dict[str, Any]:
                 units[k] = max(units.get(k, 0.0), float(r.get("unavailable") or 0))
             return sum(units.values())
 
-        grid = [start + timedelta(minutes=15 * i) for i in range(int((end - start).total_seconds() // 900))]
+        shown = shown_from(d)
+        grid = [shown + QH * i for i in range((end - shown) // QH)]
         by_zone: dict[str, dict[datetime, float]] = {z: {} for z in zones}
         for z in zones:
-            zr = [r for r in selected_rows if r["zone"] == z and r.get("unavailable") is not None]
+            zr = [r for r in all_rows if r["zone"] == z and r.get("unavailable") is not None]
             for t in grid:
                 by_zone[z][t] = capacity_total(active_event_rows(zr, t))
         total_series = add_series_complete(*(by_zone[z] for z in zones)) if complete else {}
@@ -1901,7 +1967,7 @@ def fetch_outages(day: str | None, force: bool = False) -> dict[str, Any]:
         recent = sorted((n for n in all_notices if n["recent"]), key=lambda n: n["published"] or "", reverse=True)
 
         return {
-            "date": d.isoformat(), "updated": datetime.now(BERLIN).isoformat(),
+            "date": d.isoformat(), "updated": datetime.now(BERLIN).isoformat(), "from": shown.astimezone(BERLIN).isoformat(),
             "series": {z: as_points(by_zone[z]) if selected_source[z] is not None else [] for z in zones},
             "total_series": as_points(total_series),
             "top": [notice(r) for r in display_rows[:12]],
@@ -1930,7 +1996,7 @@ def fetch_outages(day: str | None, force: bool = False) -> dict[str, Any]:
                 "changes": change_windows(total_series, ref) if complete else {"d15_mw": None, "d30_mw": None, "d60_mw": None},
             },
             "source_status": source_status, "selected_source": selected_source,
-            "page_counts": page_counts, "errors": errors, "no_data": no_data, "kept": PARTS.kept("outages", start),
+            "page_counts": page_counts, "errors": errors, "no_data": no_data, "kept": PARTS.kept("outages", parts_start),
             "methodology": "A80 unit notices are primary. A77 plant notices are added only for production units without any A80 notice in the window, so plant-only reporters (wind parks, many CCGTs) are included without double counting. Overlapping notices for one resource contribute their maximum. Change vs 24h uses today's knowledge of both times; 'recent' uses the document's publication timestamp.",
         }
 
@@ -2317,10 +2383,11 @@ def with_day_ahead(panel: dict[str, Any], d: Date, start: datetime, end: datetim
     at the reBAP's quarter-hour (so reBAP - DA compares the same MTU) and a
     source entry. The panel's own data and quality are untouched."""
     prices, status = day_ahead_prices(d, start, end, fetch)
+    line = {**evening_prices(d, fetch), **prices}
     k = panel.setdefault("kpi", {})
-    panel.setdefault("series", {})["Day-ahead price"] = as_points(prices)
+    panel.setdefault("series", {})["Day-ahead price"] = as_points(line)
     t_ref = parse_dt(k["price_as_of"]).astimezone(UTC) if k.get("price_as_of") else None
-    da_ref = prices.get(t_ref) if t_ref else None
+    da_ref = line.get(t_ref) if t_ref else None
     rebap = k.get("imbalance_price_eur_mwh")
     k.update({
         "da_price_eur_mwh": da_ref, "da_as_of": t_ref.isoformat() if da_ref is not None else None,
@@ -2335,13 +2402,24 @@ def with_day_ahead(panel: dict[str, Any], d: Date, start: datetime, end: datetim
             "label": "Energy-Charts day-ahead prices (SDAC, DE-LU; Bundesnetzagentur | SMARD.de, CC BY 4.0), ENTSO-E has none"}
     elif status != "pending":
         panel.setdefault("sources", {})["DA"] = {"state": status, "label": "ENTSO-E day-ahead prices (A44, DE-LU, SDAC)", "scope": "DE-LU"}
-    return panel
+    return show_window(panel, d)
+
+
+def evening_prices(d: Date, fetch: bool) -> dict[datetime, float]:
+    """Day-ahead prices of the evening before, while the charts show it."""
+    t0, before = shown_from(d), day_bounds((d - timedelta(days=1)).isoformat())
+    return since(day_ahead_prices(before[2], before[0], before[1], fetch)[0], t0) if t0 < before[1] else {}
 
 
 def refresh_day_ahead() -> None:
-    """Refresher job (slow lane): keeps today's day-ahead prices cached."""
-    start, end, d = day_bounds(None)
-    day_ahead_prices(d, start, end)
+    """Refresher job (slow lane): keeps today's day-ahead prices cached, at
+    night also yesterday's and shortly before midnight tomorrow's."""
+    today = datetime.now(BERLIN).date()
+    for d in (today, today + timedelta(days=1)):
+        if is_live(d):
+            start, end, _ = day_bounds(d.isoformat())
+            day_ahead_prices(d, start, end)
+            evening_prices(d, True)
 
 
 # --- Live system state: minute NRV balance and the TSOs' NRV traffic light ---
@@ -2593,7 +2671,7 @@ def _balancing(d: Date, start: datetime, end: datetime) -> tuple[dict[str, Any],
     fetch = not (REFRESHER.running and d == datetime.now(BERLIN).date())
     if ntp.configured():
         today = datetime.now(BERLIN).date()
-        nd = ntp.fetch_block(start, end, quality_assured=(today - d).days >= QA_MIN_AGE_DAYS)
+        nd = ntp.fetch_block(window_start(d), end, quality_assured=(today - d).days >= QA_MIN_AGE_DAYS)
         if nd["status"].get("nrv") == "ok":
             return with_day_ahead(build_balancing_ntp(d, start, end, nd), d, start, end, fetch), _ntp_fingerprint(nd)
         LOG.warning("balancing %s: netztransparenz without NRV-Saldo (%s); ENTSO-E fallback", d, nd["status"])
@@ -2625,11 +2703,11 @@ def refresh_balancing() -> bool:
         BALANCING_STATE.update(fp=None, day=d.isoformat(), fallback_at=None)
     nd = None
     if ntp.configured():
-        nd = ntp.fetch_block(start, end)
+        nd = ntp.fetch_block(window_start(d), end)
         if nd["status"].get("nrv") == "ok":
             # A day-ahead price that arrives later (fetch failed) is news too.
             da, da_status = day_ahead_prices(d, start, end, fetch=False)
-            fp = f"{_ntp_fingerprint(nd)}|da={len(da)}:{da_status}"
+            fp = f"{_ntp_fingerprint(nd)}|da={len(da)}:{da_status}|{shown_from(d)}:{len(evening_prices(d, False))}"
             if fp == BALANCING_STATE["fp"] and CACHE.get_stale(key, STALE_MAX_SECONDS) is not None:
                 return False
             CACHE.set(key, with_day_ahead(build_balancing_ntp(d, start, end, nd), d, start, end, fetch=False), ttl)
@@ -2660,6 +2738,7 @@ def build_balancing_ntp(d: Date, start: datetime, end: datetime, nd: dict[str, A
     else:
         price_single, price_short, price_long = {**aep, **settled_short}, {}, {}
     price_all = price_single or price_short
+    price_day = since(price_all, start)
     price_mode = "dual" if dual else "single" if price_single else "none"
     settled = set(settled_short) | set(settled_long)
     price_status = None if not price_all else "final" if set(price_all) <= settled else "mixed" if settled & set(price_all) else "preliminary"
@@ -2706,9 +2785,9 @@ def build_balancing_ntp(d: Date, start: datetime, end: datetime, nd: dict[str, A
             "imbalance_price_eur_mwh": latest_val(price_single),
             "imbalance_price_long_eur_mwh": latest_val(price_long), "imbalance_price_short_eur_mwh": latest_val(price_short),
             "price_as_of": pricep[0].isoformat() if pricep else None,
-            "day_avg_price_eur_mwh": round(statistics.mean(price_all.values()), 2) if price_all else None,
-            "day_max_price_eur_mwh": round(max(price_all.values()), 2) if price_all else None,
-            "day_min_price_eur_mwh": round(min(price_all.values()), 2) if price_all else None,
+            "day_avg_price_eur_mwh": round(statistics.mean(price_day.values()), 2) if price_day else None,
+            "day_max_price_eur_mwh": round(max(price_day.values()), 2) if price_day else None,
+            "day_min_price_eur_mwh": round(min(price_day.values()), 2) if price_day else None,
         },
         "freshness": {
             "latest_through": freshest[0].isoformat() if freshest else None,
@@ -2951,6 +3030,9 @@ class BackgroundRefresher:
     When only some of a panel's ENTSO-E answers failed (see Parts), the job runs
     again after RETRY_AFTER seconds and asks for the failed ones only. A run
     waits PANEL_WAIT seconds for answers; when late ones have come, it runs again.
+
+    Shortly before midnight each ENTSO-E panel is built for the next day (at 23:45
+    and once more from 23:56 on), so that the page has something to show at 00:00.
     """
 
     # (job, interval s); order within a lane is the run order.
@@ -2988,6 +3070,7 @@ class BackgroundRefresher:
         self._stop = threading.Event()
         self._last_attempt: dict[str, float] = {}
         self._retry: dict[str, tuple[int, float, float]] = {}   # job -> (tries so far, due at, start of the regular run)
+        self._warmed: dict[str, tuple[Date, bool]] = {}         # job -> next day already built, and whether in the last minutes
         self.last_ok: dict[str, str] = {}
         self.last_error: dict[str, str] = {}
 
@@ -3036,7 +3119,7 @@ class BackgroundRefresher:
             LOG.warning("refresh %s: new result %s, keeping previous %s result", name, new_q, old_q)
 
     def _plan_retry(self, name: str, now: float, cycle: float, tries: int) -> None:
-        start = day_bounds(None)[0]
+        start = window_start(datetime.now(BERLIN).date())
         if PARTS.pending(name, start):   # not a try: only picks up what is on its way
             self._retry[name] = (tries - 1, now, cycle)
             return
@@ -3044,6 +3127,20 @@ class BackgroundRefresher:
         if failing and len(failing) <= self.RETRY_MAX_PARTS and tries < len(self.RETRY_AFTER):
             self._retry[name] = (tries, now + self.RETRY_AFTER[tries], cycle)
             LOG.info("refresh %s: no answer for %s, asking again in %d s", name, ", ".join(failing), self.RETRY_AFTER[tries])
+
+    def _warm_up(self, name: str) -> None:
+        tomorrow = datetime.now(BERLIN).date() + timedelta(days=1)
+        build = {"renewables": lambda: fetch_renewables(tomorrow.isoformat(), True), "load": lambda: fetch_load(tomorrow.isoformat(), True),
+                 "borders": lambda: fetch_borders(tomorrow.isoformat(), DEFAULT_NEIGHBORS, True),
+                 "outages": lambda: fetch_outages(tomorrow.isoformat(), True)}.get(name)
+        stage = (tomorrow, day_bounds(tomorrow.isoformat())[0] - datetime.now(UTC) <= timedelta(minutes=4))
+        if build is None or self._warmed.get(name) == stage or not is_live(tomorrow):
+            return
+        self._warmed[name] = stage
+        try:
+            build()
+        except Exception as e:   # then the regular run after midnight builds it
+            log_upstream(f"warm-up {name}", e)
 
     def manages(self, key: str) -> bool:
         return self.running and key in self.keys_for(datetime.now(BERLIN).date())
@@ -3061,7 +3158,7 @@ class BackgroundRefresher:
             regular = last is None or now - last >= every
             if not regular and (retry is None or now < retry[1]):
                 continue
-            if not regular and now < retry[1] + self.LATE_WAIT and PARTS.pending(name, day_bounds(None)[0]):
+            if not regular and now < retry[1] + self.LATE_WAIT and PARTS.pending(name, window_start(datetime.now(BERLIN).date())):
                 continue
             self._retry.pop(name, None)
             if regular:
@@ -3087,6 +3184,7 @@ class BackgroundRefresher:
                 PARTS.reuse_since.pop(name, None)
                 PARTS.deadline.pop(name, None)
             self._plan_retry(name, now + time.monotonic() - started, cycle, tries)
+            self._warm_up(name)
             ran.append(name)
         return ran
 

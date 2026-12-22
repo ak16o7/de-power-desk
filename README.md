@@ -18,7 +18,7 @@ Live: https://de-power-desk.onrender.com
 | Tile | Shows |
 |---|---|
 | RES actual vs. DA forecast | Wind and solar actual minus day-ahead forecast, split into solar, onshore and offshore |
-| RES revision next 4 h | Newest forecast minus day-ahead for the next four hours, and its change since three earlier quarter hours (15, 30 and 60 minutes before the current one). The renewables panel shows both per quarter hour |
+| RES revision next 4 h | Newest forecast minus day-ahead for the next four hours, and how much it changed in the last hour |
 | Residual load vs. DA | (Load − wind − solar) actual minus day-ahead |
 | Physical net import | Physical flow, DA schedule and total schedule across 11 borders |
 | Power plant availability | Unavailable capacity in DE-LU, of which unplanned, change since yesterday. The panel adds FR, NL and BE |
@@ -42,6 +42,7 @@ estimates its share and shows a warning.
 
 The open page shows new data about a second after the server has it. If ENTSO-E does not answer
 a request, the last values stay, marked with their time, and only that request is repeated.
+Until 06:00 the page also shows the evening before, from 18:00 on.
 
 ENTSO-E publishes actuals about 20 to 50 minutes after the end of the quarter hour,
 netztransparenz after 5 to 10 minutes. The day-ahead forecast is out by 18:00 the day before.

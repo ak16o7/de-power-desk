@@ -2,6 +2,13 @@
 
 Newest version first.
 
+## 5.13.0 · The night no longer starts from nothing
+
+- At midnight the desk began an empty day: actuals come 10 to 40 minutes after the quarter hour, so five of six tiles showed nothing until about 00:40, and the evening was gone. Today's panels now reach back to 18:00 the evening before. Tiles show the last reported quarter hour, changes and 1 h means run on over midnight, and the charts show the evening until 06:00 with a line at midnight. Figures "since 00:00" still start at 00:00.
+- The next four hours of the revision tile run on over midnight in the evening instead of shrinking from 20:00 on.
+- The panels of the new day are built shortly before midnight, so they are there at 00:00. Yesterday's last quarter hours are no longer cached for an hour during the night.
+- The coloured revision cells from 5.12.0 are gone again. Two of the four rows were empty most of the time (8 to 21 Dec: no cell above 50 MW against 15 minutes ago in 52 % of the daytime and 77 % of the night). The revision tile keeps the one figure that is shown nowhere else, the change in the last hour, and the four boxes are back.
+
 ## 5.12.2 · Panels side by side end at the same height
 
 The charts of the shorter panel (renewables or load) now grow to fill it instead of leaving an empty area below.

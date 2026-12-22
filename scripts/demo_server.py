@@ -247,7 +247,7 @@ def main():
     if os.getenv("DEMO_NTP"):
         from app import ntp
 
-        def fake_block(start, end):
+        def fake_block(start, end, **_):
             cut = _now()
             ts = [t for t in _grid(start, end) if t <= cut]
             nrv = {t: 110 * 4 * math.sin(i / 11) for i, t in enumerate(ts)}
