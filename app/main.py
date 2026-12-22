@@ -37,7 +37,7 @@ from app import gapfill, ntp
 from app.quality import classify_notice, outage_breakdown, panel_quality
 from app.revisions import ForecastHistory
 
-VERSION = "5.12.1"
+VERSION = "5.12.2"
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 

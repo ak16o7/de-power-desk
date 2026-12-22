@@ -1587,6 +1587,11 @@
     $('fText').addEventListener('input', renderNotices);
     segment('resTech', 'resTech', renderRes);
     window.matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => { if (!storedTheme()) applyTheme(systemTheme()); });
+    // Charts that fill their panel follow its height (e.g. when the revision cells appear next door).
+    const grown = new ResizeObserver((list) => list.forEach(({ target: el }) => {
+      if (el._fullLayout && Math.abs(el._fullLayout.height - el.clientHeight) > 1) Plotly.Plots.resize(el);
+    }));
+    ['chRes', 'chResDiff', 'chLoad', 'chLoadDiff'].forEach((id) => grown.observe($(id)));
     // Rotating a phone / resizing a window across the breakpoint: re-render
     // so legend placement and tick spacing match the new width.
     let resizeTimer = null;

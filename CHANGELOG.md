@@ -2,6 +2,10 @@
 
 Newest version first.
 
+## 5.12.2 · Panels side by side end at the same height
+
+The charts of the shorter panel (renewables or load) now grow to fill it instead of leaving an empty area below.
+
 ## 5.12.1 · Changing the day no longer blocks the page
 
 - Another day takes from 20 seconds to 2 minutes the first time, because everything comes fresh from ENTSO-E. Picking a different day meanwhile, "Today" included, waited for that. Now the new day replaces the running load at once; today is there in about a second.

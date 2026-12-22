@@ -186,6 +186,13 @@ footer{color:var(--muted);font-size:12px;padding:6px 0 28px;line-height:1.6}
 footer a{color:var(--text-2)}
 footer .copy{margin-top:6px;color:var(--text-2)}
 
+/* Two panels side by side: the charts of the shorter one fill its height (up to a limit). */
+@media (min-width:1001px){
+  #pRes,#pLoad{display:flex;flex-direction:column}
+  #pRes>*,#pLoad>*{flex:none}
+  #chRes,#chLoad{flex:8 0 240px;min-height:0;max-height:330px}
+  #chResDiff,#chLoadDiff{flex:5 0 150px;min-height:0;max-height:210px}
+}
 @media (max-width:1400px){.signals{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:1000px){.grid{grid-template-columns:1fr}.panel.wide{grid-column:auto}.metrics,.metrics.m5{grid-template-columns:repeat(2,minmax(0,1fr))}.metrics.m5>:nth-child(4){order:1;grid-column:1/-1}}
 @media (max-width:640px){
