@@ -14,10 +14,8 @@ under Regulation (EU) 543/2013.
 That makes the day-ahead forecast an established, freely available reference for the original
 day-ahead expectation, but not a picture of the consensus the market actually traded.
 
-Later states: A40 is the intraday forecast of the delivery day. From 1 to 20 Dec 2026 it came in
-three steps every day: offshore at about 07:33, solar and onshore at 08:03, the last version at
-09:48. A18 is the running forecast: offshore from the evening before, solar and onshore from about
-10:20, then roughly every 15 minutes.
+Later states: A40 is the fixed state at 08:00 on the delivery day, A18 the continuously updated
+forecast.
 
 ## Data sources and limits
 
@@ -92,17 +90,7 @@ on the page. After a few weeks outside the training period it gets checked again
 the usual share of short quarter hours by time of day, and the direction of the last published
 quarter hour. Refit: `scripts/nrv_direction_fit.py`; hit rate: `nrv_track` in `app/main.py`.
 
-## Forecast revisions
+## Signals
 
-The revision tile compares the newest forecast (per technology: A18, else A40, else day-ahead) for
-the next four hours with day-ahead, and with its own state at the start of a quarter hour one hour
-earlier (at 12:32: 11:30). ENTSO-E only hands out the newest version, so the desk remembers the last
-hour in memory; after a restart the second figure is back within 75 minutes. Typical size for the
-wind and solar total per quarter hour (8 to 18 Dec 2026, median / 90 % at most): 180 / 640 MW in one
-hour, 1.8 / 3.8 GW against day-ahead.
-
-## The day and the night
-
-A panel covers one delivery day, 00:00 to 24:00. Today's panels are built from 18:00 the evening
-before, because actuals come 10 to 40 minutes after the quarter hour. Until 06:00 the charts show
-that evening. Figures for the day (mean, largest deviation, peak, reBAP mean) start at 00:00.
+The "bullish/bearish" marker is a simple heuristic: renewables deviation from ±300 MW, residual
+load from ±500 MW, plant Δ from ±300 MW. It is not a trading recommendation.

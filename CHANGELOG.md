@@ -2,6 +2,11 @@
 
 Newest version first.
 
+## 5.14.0 · Display back to 5.10.9
+
+- The page looks and reads as in 5.10.9 again: every panel shows one delivery day from 00:00 to 24:00, without the evening before, and the renewables and load panels, the tiles and their labels are the original ones. The night view of 5.13.0 mixed two days: when an area had delivered nothing since midnight, the tile showed the evening before next to an empty chart.
+- What makes data arrive sooner stays: panels are no longer blocked by one failed request, new data shows at once, the 08:00 forecast is not held back, another day no longer blocks the page.
+
 ## 5.13.0 · The night no longer starts from nothing
 
 - At midnight the desk began an empty day: actuals come 10 to 40 minutes after the quarter hour, so five of six tiles showed nothing until about 00:40, and the evening was gone. Today's panels now reach back to 18:00 the evening before. Tiles show the last reported quarter hour, changes and 1 h means run on over midnight, and the charts show the evening until 06:00 with a line at midnight. Figures "since 00:00" still start at 00:00.
